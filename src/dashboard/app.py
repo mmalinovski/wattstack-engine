@@ -65,12 +65,21 @@ class DashboardStore:
                     sb.table("published_issues")
                     .select("*")
                     .order("publish_date", desc=True)
-                    .limit(1)
+                    .limit(10)
                     .execute()
                 )
                 rows = list(resp.data or [])
                 if rows:
-                    return rows[0]
+                    top_date = rows[0].get("publish_date")
+                    same_day = [r for r in rows if r.get("publish_date") == top_date]
+                    # Prefer newest same-day issue (and hosted https:// chart URLs for cloud deploys)
+                    same_day.sort(
+                        key=lambda r: (
+                            1 if str(r.get("chart_path") or "").startswith("https://") else 0
+                        ),
+                        reverse=True,
+                    )
+                    return same_day[0]
             except Exception as exc:
                 logger.warning("Failed to fetch published_issues: %s", exc)
 
