@@ -61,9 +61,10 @@ async def test_beehiiv_attaches_chart_sponsor_footer_and_enforces_fact_check(
     )
 
     assert res["beehiiv_post_id"] == "post_987"
-    assert "https://cdn.wattstack.io/charts/demo.png" in captured_json["content_markdown"]
-    assert "https://wattstack.io/sponsor" in captured_json["content_markdown"]
+    assert "https://cdn.wattstack.io/charts/demo.png" in captured_json["body_content"]
+    assert "https://wattstack.io/sponsor" in captured_json["body_content"]
     assert captured_json["thumbnail_url"] == "https://cdn.wattstack.io/charts/demo.png"
+    assert "scheduled_at" not in captured_json  # omitted when status == 'draft'
     assert append_sponsor_footer("Body", settings=cfg).count("https://wattstack.io/sponsor") == 1
 
 

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from markdown_it import MarkdownIt
 
 from src.config import Settings, get_settings
 from src.db import get_supabase_client
@@ -16,6 +17,7 @@ from src.db import get_supabase_client
 logger = logging.getLogger(__name__)
 
 BEEHIIV_API_BASE = "https://api.beehiiv.com/v2"
+_MD_TO_HTML = MarkdownIt("commonmark", {"html": False, "breaks": True, "typographer": True})
 
 
 def upload_chart_to_storage(
@@ -119,18 +121,20 @@ async def create_beehiiv_scheduled_draft(
     if not hosted_chart_url and chart_path:
         hosted_chart_url = upload_chart_to_storage(chart_path, settings=cfg, db_client=db_client)
 
-    enriched_body = attach_chart_url_in_markdown(markdown_body, hosted_chart_url)
-    enriched_body = append_sponsor_footer(enriched_body, settings=cfg)
+    enriched_markdown = attach_chart_url_in_markdown(markdown_body, hosted_chart_url)
+    enriched_markdown = append_sponsor_footer(enriched_markdown, settings=cfg)
+    body_html = _MD_TO_HTML.render(enriched_markdown)
 
     payload: dict[str, Any] = {
         "title": subject_line,
         "subtitle": subtitle,
-        "content_markdown": enriched_body,
+        "body_content": body_html,
         "status": status,
     }
     if hosted_chart_url:
         payload["thumbnail_url"] = hosted_chart_url
-    if scheduled_at is not None:
+    # Beehiiv v2 only allows `scheduled_at` when status == "confirmed"
+    if scheduled_at is not None and status == "confirmed":
         payload["scheduled_at"] = scheduled_at.isoformat()
 
     url = f"{BEEHIIV_API_BASE}/publications/{pub_id}/posts"
