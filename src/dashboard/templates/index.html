@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>WattStack Engine — Internal Ops Dashboard</title>
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0F172A;
+      --surface: #131D33;
+      --surface-alt: #1E293B;
+      --border: #334155;
+      --text: #F8FAFC;
+      --text-secondary: #CBD5E1;
+      --text-muted: #94A3B8;
+      --amber: #F59E0B;
+      --ice-blue: #38BDF8;
+      --ok: #10B981;
+      --err: #EF4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+      font-variant-numeric: tabular-nums;
+    }
+
+    header.topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      border-top: 4px solid var(--amber);
+      padding: 16px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      background: var(--amber);
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 900;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    .brand-sub {
+      color: var(--ice-blue);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-left: 6px;
+    }
+
+    .status-pills {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    .pill-amber { color: var(--amber); border-color: rgba(245, 158, 11, 0.45); }
+    .pill-ok { color: #6EE7B7; border-color: rgba(16, 185, 129, 0.45); }
+
+    main {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 26px 28px 56px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    section.panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.55);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .panel-header h2 {
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text);
+    }
+
+    .btn {
+      background: var(--amber);
+      color: #0F172A;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .btn:hover { opacity: 0.92; }
+
+    .btn-secondary {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .issue-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+      gap: 24px;
+      padding: 20px;
+    }
+
+    @media (max-width: 980px) {
+      .issue-grid { grid-template-columns: 1fr; }
+    }
+
+    .chart-box img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+
+    .issue-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+      align-items: center;
+    }
+
+    .issue-body {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px 22px;
+      font-size: 14px;
+      line-height: 1.65;
+      color: var(--text-secondary);
+      max-height: 520px;
+      overflow-y: auto;
+    }
+
+    .issue-body.raw-md {
+      white-space: pre-wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.55;
+    }
+
+    .issue-body h1 {
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--text);
+      margin-bottom: 12px;
+      line-height: 1.25;
+      letter-spacing: -0.015em;
+    }
+
+    .issue-body h2 {
+      font-size: 13px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--amber);
+      margin: 18px 0 10px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .issue-body h3 {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+      margin: 14px 0 6px;
+    }
+
+    .issue-body p {
+      margin-bottom: 12px;
+    }
+
+    .issue-body ul {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin: 8px 0 14px;
+    }
+
+    .issue-body li {
+      padding: 10px 12px;
+      background: rgba(30, 41, 59, 0.55);
+      border: 1px solid rgba(51, 65, 85, 0.7);
+      border-radius: 6px;
+      font-size: 13.5px;
+    }
+
+    .issue-body a {
+      color: var(--ice-blue);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      font-weight: 600;
+    }
+
+    .issue-body a:hover {
+      color: var(--amber);
+    }
+
+    .issue-body hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 16px 0;
+    }
+
+    .issue-body strong {
+      color: var(--text);
+      font-weight: 700;
+    }
+
+    .issue-body em {
+      color: var(--text-muted);
+    }
+
+    .region-tag {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      margin-right: 2px;
+    }
+
+    .region-us {
+      background: rgba(245, 158, 11, 0.18);
+      color: #FCD34D;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+    }
+
+    .region-eu {
+      background: rgba(56, 189, 248, 0.18);
+      color: #7DD3FC;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+    }
+
+    .view-tabs {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+      margin-bottom: 10px;
+    }
+
+    .view-tab {
+      background: transparent;
+      color: var(--text-muted);
+      border: none;
+      border-radius: 4px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+    }
+
+    .view-tab.active {
+      background: var(--surface-alt);
+      color: var(--text);
+    }
+
+    .banner {
+      margin: 14px 20px 0;
+      padding: 10px 14px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .banner-ok {
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      color: #6EE7B7;
+    }
+
+    .banner-warn {
+      background: rgba(245, 158, 11, 0.15);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      color: #FCD34D;
+    }
+
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      padding: 11px 16px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      color: var(--text-muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      background: rgba(30, 41, 59, 0.5);
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .badge-ok { background: rgba(16, 185, 129, 0.16); color: #6EE7B7; }
+    .badge-warn { background: rgba(245, 158, 11, 0.16); color: #FCD34D; }
+    .badge-err { background: rgba(239, 68, 68, 0.16); color: #FCA5A5; }
+    .badge-blue { background: rgba(56, 189, 248, 0.16); color: #7DD3FC; }
+
+    .empty {
+      padding: 24px 20px;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+
+    .htmx-indicator { display: none; font-size: 12px; color: var(--amber); }
+    .htmx-request .htmx-indicator,
+    .htmx-request.htmx-indicator { display: inline; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span class="brand-title">WATTSTACK</span>
+      <span class="brand-sub">Ops Desk</span>
+    </div>
+    <div class="status-pills" style="align-items:center;">
+      <span class="pill">{{ env }}</span>
+      <span class="pill {{ 'pill-ok' if supabase_configured else '' }}">
+        {{ "Supabase Live" if supabase_configured else "Local Preview Mode" }}
+      </span>
+      <span class="pill {{ 'pill-amber' if auto_publish else '' }}">
+        {{ "Exception-Only AUTO_PUBLISH=ON" if auto_publish else "Manual Approval Mode" }}
+      </span>
+      {% if user_email %}
+        <span class="pill pill-ok">{{ user_email }}</span>
+        <form method="post" action="/logout" style="display:inline;">
+          <button type="submit" class="btn btn-secondary" style="padding:4px 10px; font-size:11px;">
+            Sign Out
+          </button>
+        </form>
+      {% endif %}
+    </div>
+  </header>
+
+  <main>
+    <section class="panel" id="issue-panel" aria-labelledby="issue-heading">
+      {% include "partials/issue_preview.html" %}
+    </section>
+
+    <section class="panel" aria-labelledby="scrapers-heading">
+      <div class="panel-header">
+        <h2 id="scrapers-heading">Scraper Health (scraper_runs)</h2>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span id="scout-spinner" class="htmx-indicator">Running US &amp; EU scouts&hellip;</span>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            hx-post="/actions/run-scouts"
+            hx-target="#scraper-table-wrap"
+            hx-swap="innerHTML"
+            hx-indicator="#scout-spinner"
+          >
+            Run Scouts Now
+          </button>
+        </div>
+      </div>
+      <div id="scraper-table-wrap">
+        {% include "partials/scraper_table.html" %}
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="events-heading">
+      <div class="panel-header">
+        <h2 id="events-heading">Top Recent Scored Events (scored_events)</h2>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          hx-get="/partials/events"
+          hx-target="#events-table-wrap"
+          hx-swap="innerHTML"
+        >
+          Refresh Events
+        </button>
+      </div>
+      <div id="events-table-wrap">
+        {% include "partials/events_table.html" %}
+      </div>
+    </section>
+  </main>
+</body>
+</html>

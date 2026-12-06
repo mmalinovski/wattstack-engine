@@ -1,0 +1,38 @@
+{% if scored_events %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Impact</th>
+        <th scope="col">Category</th>
+        <th scope="col">English Summary</th>
+        <th scope="col">Hard Metrics</th>
+        <th scope="col">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ev in scored_events %}
+      <tr>
+        <td>
+          <span class="badge {{ 'badge-ok' if (ev.impact_score or 0) >= 8 else 'badge-blue' }}">
+            {{ ev.impact_score }}/10
+          </span>
+        </td>
+        <td>{{ ev.category }}</td>
+        <td>{{ ev.english_summary }}</td>
+        <td style="color:#CBD5E1; font-size:12px;">
+          {% set m = ev.metrics_json or {} %}
+          {% if m.mw %}{{ m.mw }} MW{% endif %}
+          {% if m.capex %} &middot; {{ m.currency or "" }} {{ m.capex }}{% endif %}
+          {% if m.location %} &middot; {{ m.location }}{% endif %}
+          {% if m.timeline %} ({{ m.timeline }}){% endif %}
+        </td>
+        <td><span class="badge badge-warn">{{ ev.status }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty">No scored events in Supabase yet. Run <code>python scripts/run_pipeline.py --mode=full</code> to ingest and score signals.</div>
+{% endif %}

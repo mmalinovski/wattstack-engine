@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=1200, initial-scale=1.0" />
+  <title>{{ chart.title }} — WattStack</title>
+  {% if inline_chartjs %}
+  <script>{{ inline_chartjs | safe }}</script>
+  {% else %}
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  {% endif %}
+  <style>
+    :root {
+      --bg: #0F172A;
+      --surface: #1E293B;
+      --surface-deep: #131D33;
+      --border: #334155;
+      --text-primary: #F8FAFC;
+      --text-secondary: #CBD5E1;
+      --text-muted: #94A3B8;
+      --amber: #F59E0B;
+      --ice-blue: #38BDF8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 1200px;
+      height: 675px;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .frame {
+      position: relative;
+      width: 1200px;
+      height: 675px;
+      padding: 36px 46px 26px 46px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background:
+        radial-gradient(circle at 96% 4%, rgba(245, 158, 11, 0.11), transparent 36%),
+        radial-gradient(circle at 4% 96%, rgba(56, 189, 248, 0.08), transparent 34%),
+        var(--bg);
+      border-top: 5px solid var(--amber);
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 24px;
+      margin-bottom: 18px;
+      z-index: 2;
+    }
+
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--amber);
+      margin-bottom: 6px;
+    }
+
+    .titles h1 {
+      font-size: 29px;
+      font-weight: 800;
+      line-height: 1.18;
+      letter-spacing: -0.025em;
+      color: var(--text-primary);
+      max-width: 900px;
+    }
+
+    .titles .subtitle {
+      margin-top: 6px;
+      font-size: 15px;
+      font-weight: 400;
+      color: var(--text-secondary);
+      line-height: 1.35;
+    }
+
+    .brand-lockup {
+      text-align: right;
+      flex-shrink: 0;
+      padding-top: 2px;
+    }
+
+    .brand-wordmark {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 16px;
+      font-weight: 900;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-primary);
+    }
+
+    .brand-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      background: var(--amber);
+      display: inline-block;
+    }
+
+    .brand-sub {
+      margin-top: 4px;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ice-blue);
+      font-weight: 600;
+    }
+
+    .canvas-panel {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      background: rgba(19, 29, 51, 0.85);
+      border: 1px solid rgba(51, 65, 85, 0.85);
+      border-radius: 8px;
+      padding: 20px 28px 16px 24px;
+      z-index: 2;
+    }
+
+    .canvas-panel canvas {
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    .watermark {
+      position: absolute;
+      right: 32px;
+      bottom: 64px;
+      font-size: 36px;
+      font-weight: 900;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: rgba(148, 163, 184, 0.08);
+      pointer-events: none;
+      user-select: none;
+      z-index: 1;
+    }
+
+    .footer {
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(51, 65, 85, 0.8);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      font-size: 12px;
+      z-index: 2;
+    }
+
+    .source {
+      color: var(--text-secondary);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 880px;
+    }
+
+    .source strong {
+      color: var(--amber);
+      font-weight: 700;
+      margin-right: 4px;
+    }
+
+    .watermark-tag {
+      color: var(--text-muted);
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <header class="header">
+      <div class="titles">
+        <div class="eyebrow">Transatlantic AI Power &middot; Grid Intelligence</div>
+        <h1>{{ chart.title }}</h1>
+        <p class="subtitle">{{ chart.subtitle }}</p>
+      </div>
+      <div class="brand-lockup">
+        <div class="brand-wordmark">
+          <span class="brand-dot"></span>WATTSTACK
+        </div>
+        <div class="brand-sub">US &middot; EU Grid &amp; BESS</div>
+      </div>
+    </header>
+
+    <main class="canvas-panel">
+      <canvas id="wattstackChart"></canvas>
+      <div class="watermark">WATTSTACK</div>
+    </main>
+
+    <footer class="footer">
+      <div class="source"><strong>Source:</strong> {{ chart.source_attribution }}</div>
+      <div class="watermark-tag">WATTSTACK.IO &middot; VERIFIED PRIMARY FILINGS</div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const spec = {{ chart_json | safe }};
+      const colorMap = {
+        amber: "#F59E0B",
+        ice_blue: "#38BDF8",
+        slate_light: "#94A3B8",
+      };
+      const fallbackPalette = ["#F59E0B", "#38BDF8", "#94A3B8"];
+
+      const isHorizontal = spec.chart_type === "horizontalBar";
+      const isStacked = spec.chart_type === "stackedBar";
+      const chartJsType = (isHorizontal || isStacked) ? "bar" : (spec.chart_type || "bar");
+      const valueSuffix = spec.value_suffix || "";
+
+      const datasets = (spec.datasets || []).map((ds, idx) => {
+        const hex = colorMap[ds.color] || fallbackPalette[idx % fallbackPalette.length];
+        return {
+          label: ds.label,
+          data: ds.data,
+          backgroundColor: chartJsType === "line" ? "rgba(245, 158, 11, 0.16)" : hex,
+          borderColor: hex,
+          borderWidth: chartJsType === "line" ? 3 : 0,
+          borderRadius: chartJsType === "bar" ? 4 : 0,
+          maxBarThickness: isHorizontal ? 30 : 48,
+          tension: 0.2,
+          pointRadius: chartJsType === "line" ? 5 : 0,
+          pointBackgroundColor: hex,
+          fill: false,
+        };
+      });
+
+      // Custom plugin: crisp institutional direct value labels on bars
+      const valueLabelsPlugin = {
+        id: "wattstackValueLabels",
+        afterDatasetsDraw(chart) {
+          const { ctx } = chart;
+          ctx.save();
+          ctx.font = "700 13px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+          ctx.fillStyle = "#F8FAFC";
+          chart.data.datasets.forEach((dataset, dsIdx) => {
+            const meta = chart.getDatasetMeta(dsIdx);
+            if (meta.hidden) return;
+            meta.data.forEach((element, idx) => {
+              const rawVal = dataset.data[idx];
+              if (rawVal === null || rawVal === undefined || Number(rawVal) === 0) return;
+              const formatted = Number(rawVal).toLocaleString("en-US", { maximumFractionDigits: 1 }) + valueSuffix;
+              if (isHorizontal) {
+                ctx.textAlign = "left";
+                ctx.textBaseline = "middle";
+                ctx.fillText(formatted, element.x + 10, element.y);
+              } else {
+                ctx.textAlign = "center";
+                ctx.textBaseline = "bottom";
+                ctx.fillText(formatted, element.x, element.y - 7);
+              }
+            });
+          });
+          ctx.restore();
+        },
+      };
+
+      const maxVal = Math.max(
+        1,
+        ...datasets.flatMap((d) => (d.data || []).map((v) => Number(v) || 0))
+      );
+
+      const ctx = document.getElementById("wattstackChart").getContext("2d");
+      new Chart(ctx, {
+        type: chartJsType,
+        data: {
+          labels: spec.labels || [],
+          datasets: datasets,
+        },
+        plugins: [valueLabelsPlugin],
+        options: {
+          animation: false,
+          responsive: true,
+          maintainAspectRatio: false,
+          indexAxis: isHorizontal ? "y" : "x",
+          layout: {
+            padding: {
+              right: isHorizontal ? 86 : 16,
+              top: isHorizontal ? 4 : 22,
+            },
+          },
+          plugins: {
+            legend: {
+              display: datasets.length > 1,
+              position: "top",
+              align: "end",
+              labels: {
+                color: "#E2E8F0",
+                boxWidth: 13,
+                boxHeight: 13,
+                padding: 18,
+                font: { size: 13, weight: "700" },
+              },
+            },
+            tooltip: { enabled: false },
+          },
+          scales: {
+            x: {
+              stacked: isStacked || isHorizontal,
+              beginAtZero: true,
+              suggestedMax: isHorizontal ? maxVal * 1.14 : undefined,
+              grid: {
+                color: "rgba(148, 163, 184, 0.14)",
+                drawBorder: false,
+              },
+              ticks: {
+                color: "#CBD5E1",
+                font: { size: 13, weight: "600" },
+              },
+              title: {
+                display: Boolean(spec.x_axis_label),
+                text: spec.x_axis_label || "",
+                color: "#94A3B8",
+                font: { size: 12, weight: "700" },
+                padding: { top: 8 },
+              },
+            },
+            y: {
+              stacked: isStacked || isHorizontal,
+              beginAtZero: true,
+              suggestedMax: !isHorizontal ? maxVal * 1.15 : undefined,
+              grid: {
+                color: isHorizontal ? "rgba(148, 163, 184, 0.06)" : "rgba(148, 163, 184, 0.14)",
+                drawBorder: false,
+              },
+              ticks: {
+                color: "#F1F5F9",
+                font: { size: 13, weight: "600" },
+              },
+              title: {
+                display: Boolean(spec.y_axis_label) && !isHorizontal,
+                text: spec.y_axis_label || "",
+                color: "#94A3B8",
+                font: { size: 12, weight: "700" },
+                padding: { bottom: 8 },
+              },
+            },
+          },
+        },
+      });
+
+      window.__WATTSTACK_CHART_READY__ = true;
+    })();
+  </script>
+</body>
+</html>

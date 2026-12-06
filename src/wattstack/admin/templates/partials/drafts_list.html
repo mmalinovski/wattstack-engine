@@ -1,0 +1,49 @@
+{% if drafts %}
+  {% for draft in drafts %}
+  <article class="draft-card">
+    <div class="draft-meta">
+      <span class="badge {{ 'badge-ok' if draft.fact_check_status == 'passed' else 'badge-err' }}">
+        Fact-Check: {{ draft.fact_check_status }}
+      </span>
+      <span class="badge badge-warn">{{ draft.status }}</span>
+      <span>Type: {{ draft.issue_type }}</span>
+      <span>Citations: {{ draft.citations | length }}</span>
+      <span>Revisions: {{ draft.revision_count }}</span>
+    </div>
+    <h3>{{ draft.title }}</h3>
+    {% if draft.subtitle %}
+      <p style="color:var(--text-muted); font-size:14px;">{{ draft.subtitle }}</p>
+    {% endif %}
+    <details>
+      <summary style="cursor:pointer; color:var(--accent); font-size:13px;">Preview Copy &amp; Citations</summary>
+      <pre style="white-space:pre-wrap; margin-top:10px; font-size:13px; color:var(--text);">{{ draft.body_markdown }}</pre>
+    </details>
+    <div class="draft-actions">
+      <form
+        hx-post="/actions/drafts/{{ draft.id }}/status"
+        hx-target="#drafts-container"
+        hx-swap="innerHTML"
+      >
+        <input type="hidden" name="status" value="approved" />
+        <button
+          type="submit"
+          class="btn"
+          {% if draft.fact_check_status != "passed" %}disabled title="Fact-check must pass before approval"{% endif %}
+        >
+          Approve
+        </button>
+      </form>
+      <form
+        hx-post="/actions/drafts/{{ draft.id }}/status"
+        hx-target="#drafts-container"
+        hx-swap="innerHTML"
+      >
+        <input type="hidden" name="status" value="rejected" />
+        <button type="submit" class="btn btn-danger">Reject</button>
+      </form>
+    </div>
+  </article>
+  {% endfor %}
+{% else %}
+<div class="empty">No editorial drafts in queue. Run <code>wattstack editorial</code> after ingesting signals.</div>
+{% endif %}

@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=1200, initial-scale=1.0" />
+  <title>{{ spec.title }} — WattStack</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --panel: #111821;
+      --border: #1e2a38;
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent: #f59e0b;
+      --accent-blue: #38bdf8;
+      --accent-emerald: #10b981;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 1200px;
+      height: 675px;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .frame {
+      width: 1200px;
+      height: 675px;
+      padding: 36px 44px 28px 44px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background:
+        radial-gradient(circle at 100% 0%, rgba(245, 158, 11, 0.08), transparent 40%),
+        var(--bg);
+      border-top: 4px solid var(--accent);
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 24px;
+      margin-bottom: 18px;
+    }
+
+    .titles h1 {
+      font-size: 30px;
+      font-weight: 700;
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+      max-width: 920px;
+    }
+
+    .titles .subtitle {
+      margin-top: 6px;
+      font-size: 16px;
+      font-weight: 400;
+      color: var(--text-secondary);
+      line-height: 1.35;
+    }
+
+    .brand {
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .brand-mark {
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    .brand-tag {
+      margin-top: 3px;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .canvas-shell {
+      flex: 1;
+      min-height: 0;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 20px 24px 16px 24px;
+      position: relative;
+    }
+
+    .canvas-shell canvas {
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    .footer {
+      margin-top: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+    }
+
+    .source {
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .note {
+      color: var(--text-muted);
+      font-style: italic;
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <header class="header">
+      <div class="titles">
+        <h1>{{ spec.title }}</h1>
+        <p class="subtitle">{{ spec.subtitle }}</p>
+      </div>
+      <div class="brand">
+        <div class="brand-mark">WATTSTACK</div>
+        <div class="brand-tag">US &middot; EU Power &amp; Grid Intel</div>
+      </div>
+    </header>
+
+    <main class="canvas-shell">
+      <canvas id="wattstackChart"></canvas>
+    </main>
+
+    <footer class="footer">
+      <div class="source">Source: {{ spec.source_line }}</div>
+      <div class="note">{{ spec.annotation_note or "wattstack.io" }}</div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const spec = {{ spec_json | safe }};
+      const palette = ["#f59e0b", "#38bdf8", "#10b981", "#f43f5e", "#a78bfa", "#fb923c"];
+
+      const isHorizontal = spec.chart_type === "horizontalBar";
+      const isStacked = spec.chart_type === "stackedBar";
+      const chartJsType = (isHorizontal || isStacked) ? "bar" : spec.chart_type;
+
+      const datasets = (spec.datasets || []).map((ds, idx) => {
+        const color = ds.backgroundColor || ds.borderColor || palette[idx % palette.length];
+        return Object.assign({
+          backgroundColor: chartJsType === "line" ? "rgba(245, 158, 11, 0.14)" : color,
+          borderColor: color,
+          borderWidth: chartJsType === "line" ? 3 : 0,
+          borderRadius: chartJsType === "bar" ? 3 : 0,
+          tension: 0.2,
+          pointRadius: chartJsType === "line" ? 4 : 0,
+          fill: false,
+        }, ds);
+      });
+
+      const ctx = document.getElementById("wattstackChart").getContext("2d");
+      new Chart(ctx, {
+        type: chartJsType,
+        data: {
+          labels: spec.labels || [],
+          datasets: datasets,
+        },
+        options: {
+          animation: false,
+          responsive: true,
+          maintainAspectRatio: false,
+          indexAxis: isHorizontal ? "y" : "x",
+          plugins: {
+            legend: {
+              display: datasets.length > 1,
+              position: "top",
+              align: "end",
+              labels: {
+                color: "#cbd5e1",
+                boxWidth: 12,
+                boxHeight: 12,
+                padding: 16,
+                font: { size: 13, weight: "600" },
+              },
+            },
+            tooltip: { enabled: false },
+          },
+          scales: {
+            x: {
+              stacked: isStacked,
+              grid: { color: "rgba(148, 163, 184, 0.10)", drawBorder: false },
+              ticks: { color: "#cbd5e1", font: { size: 13, weight: "500" } },
+              title: {
+                display: Boolean(spec.x_axis_label),
+                text: spec.x_axis_label || "",
+                color: "#94a3b8",
+                font: { size: 12, weight: "600" },
+              },
+            },
+            y: {
+              stacked: isStacked,
+              beginAtZero: true,
+              grid: { color: "rgba(148, 163, 184, 0.12)", drawBorder: false },
+              ticks: { color: "#cbd5e1", font: { size: 13, weight: "500" } },
+              title: {
+                display: Boolean(spec.y_axis_label),
+                text: spec.y_axis_label || "",
+                color: "#94a3b8",
+                font: { size: 12, weight: "600" },
+              },
+            },
+          },
+        },
+      });
+
+      window.__WATTSTACK_CHART_READY__ = true;
+    })();
+  </script>
+</body>
+</html>

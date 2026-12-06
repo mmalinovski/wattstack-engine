@@ -1,0 +1,18 @@
+# WattStack Engine — Railway Free Tier Config (Ops Dashboard)
+#
+# Free Architecture ($0/month):
+#   - Web Service (this config): Lean FastAPI + HTMX Ops Dashboard (< 0.5 GB RAM, sleeps when idle)
+#     Authenticated automatically via Supabase Auth (WATTSTACK_ENV=production + DASHBOARD_ADMIN_EMAILS).
+#   - Scheduled Pipeline Cron: Runs free on GitHub Actions (.github/workflows/wattstack_pipeline.yml)
+#     with 7 GB RAM for Playwright 1200x675 PNG rendering and uploads charts to Supabase Storage.
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+startCommand = "uvicorn src.dashboard.app:app --host 0.0.0.0 --port ${PORT:-8000}"
+healthcheckPath = "/health"
+healthcheckTimeout = 60
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3

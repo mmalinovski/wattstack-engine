@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Secrets & environment
+.env
+.env.local
+.env.*.local
+
+# Generated artifacts
+output/
+charts_out/
+*.png
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/

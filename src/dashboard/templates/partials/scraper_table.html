@@ -1,0 +1,36 @@
+{% if scraper_runs %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Source</th>
+        <th scope="col">Status</th>
+        <th scope="col">Items Fetched</th>
+        <th scope="col">Ran At (UTC)</th>
+        <th scope="col">Error Message</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in scraper_runs %}
+      <tr>
+        <td><strong>{{ run.source_name }}</strong></td>
+        <td>
+          {% if run.status == "success" %}
+            <span class="badge badge-ok">Success</span>
+          {% elif run.status == "failed" %}
+            <span class="badge badge-err">Failed</span>
+          {% else %}
+            <span class="badge badge-warn">{{ run.status }}</span>
+          {% endif %}
+        </td>
+        <td>{{ run.items_fetched }}</td>
+        <td>{{ run.ran_at }}</td>
+        <td style="color:#FCA5A5;">{{ run.error_message or "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty">No scraper runs recorded yet. Click <strong>Run Scouts Now</strong> or run <code>python scripts/run_pipeline.py --mode=scout</code>.</div>
+{% endif %}

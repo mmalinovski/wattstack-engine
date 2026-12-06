@@ -1,0 +1,437 @@
+"""Dark-mode internal Ops Dashboard (FastAPI + HTMX) for WattStack Engine.
+
+Panels:
+1. Latest generated issue preview + rendered 1200x675 PNG chart + 1-click "Approve & Push to Beehiiv"
+2. Scraper health status table (`scraper_runs`) with live "Run Scouts Now" trigger
+3. Top recent `scored_events` with impact score and extracted hard metrics
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
+from markdown_it import MarkdownIt
+
+from src.config import Settings, get_settings
+from src.dashboard.auth import (
+    clear_auth_cookies,
+    set_auth_cookies,
+    sign_in_admin,
+    verify_session_from_request,
+)
+from src.db import get_supabase_client
+from src.publishers.beehiiv import create_beehiiv_scheduled_draft
+from src.publishers.social import next_publish_slot_est
+from src.scouts.runner import run_scouts
+
+logger = logging.getLogger(__name__)
+
+TEMPLATES_DIR = Path(__file__).parent / "templates"
+
+
+class DashboardStore:
+    """Data access adapter over Supabase (`001_init.sql`) with local file/demo fallback."""
+
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        db_client: Any | None = None,
+    ) -> None:
+        self.settings = settings or get_settings()
+        self._db_client = db_client
+        self._local_issues: dict[str, dict[str, Any]] = {}
+        self._local_runs: list[dict[str, Any]] = []
+        self._local_events: list[dict[str, Any]] = []
+
+    def _client(self) -> Any | None:
+        if self._db_client is not None:
+            return self._db_client
+        if self.settings.has_supabase:
+            return get_supabase_client(self.settings)
+        return None
+
+    def get_latest_issue(self) -> dict[str, Any] | None:
+        sb = self._client()
+        if sb is not None:
+            try:
+                resp = (
+                    sb.table("published_issues")
+                    .select("*")
+                    .order("publish_date", desc=True)
+                    .limit(1)
+                    .execute()
+                )
+                rows = list(resp.data or [])
+                if rows:
+                    return rows[0]
+            except Exception as exc:
+                logger.warning("Failed to fetch published_issues: %s", exc)
+
+        if self._local_issues:
+            return list(self._local_issues.values())[-1]
+
+        # Local preview fallback using `python -m src.agents.graph --test` output
+        sample_md = Path("output/sample_newsletter.md")
+        sample_png = Path("output/charts/wattstack-test-chart.png")
+        if sample_md.exists():
+            body = sample_md.read_text(encoding="utf-8")
+            first_line = body.splitlines()[0].lstrip("# ").strip() if body else "Sample WattStack Issue"
+            issue = {
+                "id": "local-sample-issue",
+                "publish_date": datetime.now(UTC).date().isoformat(),
+                "subject_line": first_line,
+                "markdown_body": body,
+                "chart_path": str(sample_png) if sample_png.exists() else None,
+                "social_posts_json": {},
+                "qa_score": 9.5,
+                "status": "draft",
+                "beehiiv_post_id": None,
+            }
+            self._local_issues[issue["id"]] = issue
+            return issue
+        return None
+
+    def get_issue_by_id(self, issue_id: str) -> dict[str, Any] | None:
+        sb = self._client()
+        if sb is not None:
+            try:
+                resp = sb.table("published_issues").select("*").eq("id", issue_id).limit(1).execute()
+                rows = list(resp.data or [])
+                if rows:
+                    return rows[0]
+            except Exception as exc:
+                logger.warning("Failed to fetch issue %s: %s", issue_id, exc)
+        return self._local_issues.get(issue_id)
+
+    def mark_issue_pushed(
+        self,
+        issue_id: str,
+        *,
+        status: str,
+        beehiiv_post_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        patch: dict[str, Any] = {"status": status}
+        if beehiiv_post_id:
+            patch["beehiiv_post_id"] = beehiiv_post_id
+
+        sb = self._client()
+        if sb is not None:
+            try:
+                resp = (
+                    sb.table("published_issues")
+                    .update(patch)
+                    .eq("id", issue_id)
+                    .execute()
+                )
+                rows = list(resp.data or [])
+                if rows:
+                    return rows[0]
+            except Exception as exc:
+                logger.warning("Failed to update published_issues %s: %s", issue_id, exc)
+
+        issue = self._local_issues.get(issue_id)
+        if issue is not None:
+            issue.update(patch)
+            return issue
+        return None
+
+    def list_scraper_runs(self, limit: int = 20) -> list[dict[str, Any]]:
+        sb = self._client()
+        if sb is not None:
+            try:
+                resp = (
+                    sb.table("scraper_runs")
+                    .select("*")
+                    .order("ran_at", desc=True)
+                    .limit(limit)
+                    .execute()
+                )
+                return list(resp.data or [])
+            except Exception as exc:
+                logger.warning("Failed to fetch scraper_runs: %s", exc)
+        return self._local_runs[:limit]
+
+    def list_scored_events(self, limit: int = 15) -> list[dict[str, Any]]:
+        sb = self._client()
+        if sb is not None:
+            try:
+                resp = (
+                    sb.table("scored_events")
+                    .select("*")
+                    .order("impact_score", desc=True)
+                    .limit(limit)
+                    .execute()
+                )
+                return list(resp.data or [])
+            except Exception as exc:
+                logger.warning("Failed to fetch scored_events: %s", exc)
+        return self._local_events[:limit]
+
+
+_MD_RENDERER = MarkdownIt("commonmark", {"html": False, "breaks": True, "typographer": True})
+
+
+def _chart_url_for_template(chart_path: str | None) -> str | None:
+    if not chart_path:
+        return None
+    if chart_path.startswith(("http://", "https://", "/")):
+        return chart_path
+    return f"/charts/{Path(chart_path).name}"
+
+
+def _render_newsletter_preview_html(markdown_body: str | None) -> str:
+    """Safely render issue Markdown to styled HTML preview (raw HTML disabled)."""
+    if not markdown_body:
+        return ""
+    # Strip inline local chart image tag since the dedicated 1200x675 chart card sits alongside it
+    cleaned = re.sub(r"!\[[^\]]*\]\((?!https?://)[^)]+\.png\)\s*", "", markdown_body)
+    html = _MD_RENDERER.render(cleaned)
+    # Open external source links safely in a new tab
+    html = re.sub(
+        r'<a href="(https?://[^"]+)">',
+        r'<a href="\1" target="_blank" rel="noopener noreferrer">',
+        html,
+    )
+    # Highlight [US] in amber and [EU] in ice blue inside Radar bullets
+    html = html.replace("<strong>[US]</strong>", '<span class="region-tag region-us">US</span>')
+    html = html.replace("<strong>[EU]</strong>", '<span class="region-tag region-eu">EU</span>')
+    return html
+
+
+def create_dashboard_app(
+    *,
+    settings: Settings | None = None,
+    db_client: Any | None = None,
+    auth_client: Any | None = None,
+) -> FastAPI:
+    """Build the dark-mode FastAPI + HTMX Ops Dashboard with optional Supabase Auth."""
+    cfg = settings or get_settings()
+    store = DashboardStore(settings=cfg, db_client=db_client)
+    templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+
+    app = FastAPI(title="WattStack Engine — Ops Dashboard", version="0.1.0")
+    app.state.store = store
+    app.state.settings = cfg
+
+    public_paths = {"/health", "/login", "/logout"}
+
+    @app.middleware("http")
+    async def supabase_auth_middleware(request: Request, call_next: Any) -> Response:
+        request.state.user_email = None
+        if not cfg.require_dashboard_auth or request.url.path in public_paths:
+            return await call_next(request)
+
+        email, refreshed = verify_session_from_request(
+            request,
+            settings=cfg,
+            auth_client=auth_client,
+        )
+        if not email:
+            if request.headers.get("HX-Request") == "true":
+                return Response(status_code=401, headers={"HX-Redirect": "/login"})
+            return RedirectResponse(url="/login", status_code=303)
+
+        request.state.user_email = email
+        response: Response = await call_next(request)
+        if refreshed:
+            set_auth_cookies(
+                response,
+                access_token=refreshed["access_token"],
+                refresh_token=refreshed.get("refresh_token"),
+                settings=cfg,
+            )
+        return response
+
+    @app.get("/health", response_class=JSONResponse)
+    async def health() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "env": cfg.wattstack_env,
+            "auto_publish": cfg.auto_publish,
+            "auth_enabled": cfg.require_dashboard_auth,
+            "supabase_configured": cfg.has_supabase,
+            "gemini_configured": cfg.has_gemini,
+        }
+
+    @app.get("/login", response_class=HTMLResponse)
+    async def login_page(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request=request,
+            name="login.html",
+            context={"error": None, "email": ""},
+        )
+
+    @app.post("/login", response_model=None)
+    async def login_submit(
+        request: Request,
+        email: str = Form(...),
+        password: str = Form(...),
+    ) -> Response:
+        session, error = sign_in_admin(
+            email=email,
+            password=password,
+            settings=cfg,
+            auth_client=auth_client,
+        )
+        if error or not session:
+            return templates.TemplateResponse(
+                request=request,
+                name="login.html",
+                context={"error": error or "Authentication failed.", "email": email},
+                status_code=401,
+            )
+
+        redirect = RedirectResponse(url="/", status_code=303)
+        set_auth_cookies(
+            redirect,
+            access_token=session["access_token"],
+            refresh_token=session.get("refresh_token"),
+            settings=cfg,
+        )
+        return redirect
+
+    @app.post("/logout")
+    async def logout() -> RedirectResponse:
+        redirect = RedirectResponse(url="/login", status_code=303)
+        clear_auth_cookies(redirect)
+        return redirect
+
+    @app.get("/charts/{filename}")
+    async def serve_chart_png(filename: str) -> FileResponse:
+        safe_name = Path(filename).name
+        candidate = cfg.chart_output_dir / safe_name
+        if not candidate.exists():
+            raise HTTPException(status_code=404, detail="Chart PNG not found")
+        return FileResponse(path=str(candidate), media_type="image/png")
+
+    @app.get("/", response_class=HTMLResponse)
+    async def index(request: Request) -> HTMLResponse:
+        issue = store.get_latest_issue()
+        return templates.TemplateResponse(
+            request=request,
+            name="index.html",
+            context={
+                "env": cfg.wattstack_env,
+                "auto_publish": cfg.auto_publish,
+                "auth_enabled": cfg.require_dashboard_auth,
+                "user_email": getattr(request.state, "user_email", None),
+                "supabase_configured": cfg.has_supabase,
+                "issue": issue,
+                "issue_html": _render_newsletter_preview_html(issue.get("markdown_body")) if issue else "",
+                "chart_img_url": _chart_url_for_template(issue.get("chart_path")) if issue else None,
+                "scraper_runs": store.list_scraper_runs(limit=20),
+                "scored_events": store.list_scored_events(limit=15),
+                "push_feedback": None,
+            },
+        )
+
+    @app.get("/partials/scrapers", response_class=HTMLResponse)
+    async def partial_scrapers(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/scraper_table.html",
+            context={"scraper_runs": store.list_scraper_runs(limit=20)},
+        )
+
+    @app.get("/partials/events", response_class=HTMLResponse)
+    async def partial_events(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/events_table.html",
+            context={"scored_events": store.list_scored_events(limit=15)},
+        )
+
+    @app.post("/actions/run-scouts", response_class=HTMLResponse)
+    async def action_run_scouts(request: Request) -> HTMLResponse:
+        dry_run = not cfg.has_supabase and db_client is None
+        results = await run_scouts(
+            dry_run=dry_run,
+            only_free=dry_run,
+            max_items=5,
+            db_client=db_client,
+            settings=cfg,
+        )
+        if dry_run:
+            now_iso = datetime.now(UTC).isoformat()
+            store._local_runs = [
+                {
+                    "source_name": r.source_name,
+                    "status": r.status,
+                    "items_fetched": r.items_fetched,
+                    "error_message": r.error_message,
+                    "ran_at": now_iso,
+                }
+                for r in results
+            ] + store._local_runs
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/scraper_table.html",
+            context={"scraper_runs": store.list_scraper_runs(limit=20)},
+        )
+
+    @app.post("/actions/issues/{issue_id}/approve-push", response_class=HTMLResponse)
+    async def action_approve_and_push(request: Request, issue_id: str) -> HTMLResponse:
+        issue = store.get_issue_by_id(issue_id)
+        if not issue:
+            raise HTTPException(status_code=404, detail="Issue not found")
+
+        qa_score = float(issue.get("qa_score") or 0.0)
+        has_beehiiv = bool(cfg.beehiiv_api_key.get_secret_value() and cfg.beehiiv_publication_id)
+        feedback: dict[str, str]
+
+        if has_beehiiv:
+            slot = next_publish_slot_est(hour_est=cfg.social_schedule_hour_est)
+            beehiiv_res = await create_beehiiv_scheduled_draft(
+                subject_line=str(issue.get("subject_line", "WattStack Briefing")),
+                markdown_body=str(issue.get("markdown_body", "")),
+                fact_check_passed=qa_score > 0.0,
+                chart_path=issue.get("chart_path"),
+                scheduled_at=slot,
+                status="draft",
+                settings=cfg,
+                db_client=db_client,
+            )
+            updated = store.mark_issue_pushed(
+                issue_id,
+                status="scheduled",
+                beehiiv_post_id=beehiiv_res.get("beehiiv_post_id"),
+            ) or issue
+            feedback = {
+                "kind": "ok",
+                "message": (
+                    f"Pushed to Beehiiv (post_id={beehiiv_res.get('beehiiv_post_id')}, "
+                    f"slot={slot.strftime('%Y-%m-%d %H:%M UTC')})."
+                ),
+            }
+        else:
+            updated = store.mark_issue_pushed(issue_id, status="approved") or issue
+            feedback = {
+                "kind": "warn",
+                "message": (
+                    "Marked APPROVED locally. Set BEEHIIV_API_KEY and BEEHIIV_PUBLICATION_ID in .env "
+                    "to push directly to Beehiiv."
+                ),
+            }
+
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/issue_preview.html",
+            context={
+                "issue": updated,
+                "issue_html": _render_newsletter_preview_html(updated.get("markdown_body")),
+                "chart_img_url": _chart_url_for_template(updated.get("chart_path")),
+                "push_feedback": feedback,
+            },
+        )
+
+    return app
+
+
+app = create_dashboard_app()

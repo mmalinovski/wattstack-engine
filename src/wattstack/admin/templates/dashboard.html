@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section
+  aria-label="Pipeline metrics"
+  hx-get="/partials/metrics"
+  hx-trigger="every 30s"
+  hx-swap="innerHTML"
+>
+  {% include "partials/metrics_cards.html" %}
+</section>
+
+<section class="panel" aria-labelledby="scraper-health-heading">
+  <div class="panel-header">
+    <h2 id="scraper-health-heading">Scraper Health &amp; Recent Runs</h2>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <span id="scrape-spinner" class="htmx-indicator">Running scrapers&hellip;</span>
+      <button
+        type="button"
+        class="btn"
+        hx-post="/actions/run-scrapers"
+        hx-target="#scraper-health-container"
+        hx-swap="innerHTML"
+        hx-indicator="#scrape-spinner"
+      >
+        Run Scrapers Now
+      </button>
+    </div>
+  </div>
+  <div id="scraper-health-container">
+    {% include "partials/scraper_health.html" %}
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="drafts-heading">
+  <div class="panel-header">
+    <h2 id="drafts-heading">Editorial Drafts &amp; Fact-Check Queue</h2>
+    <button
+      type="button"
+      class="btn btn-secondary"
+      hx-get="/partials/drafts"
+      hx-target="#drafts-container"
+      hx-swap="innerHTML"
+    >
+      Refresh Queue
+    </button>
+  </div>
+  <div id="drafts-container">
+    {% include "partials/drafts_list.html" %}
+  </div>
+</section>
+{% endblock %}

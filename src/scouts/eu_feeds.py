@@ -1,0 +1,311 @@
+"""EU primary-source scouts: EU TED API v3 + ENTSO-E, EirGrid, BNetzA/TenneT, NESO (UK), RTE (France)."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+from urllib.parse import urljoin
+
+import feedparser
+import httpx
+from bs4 import BeautifulSoup
+
+from src.db import SignalRegion
+from src.scouts.base import (
+    BaseScout,
+    ScoutSignal,
+    extract_markdown_links,
+    firecrawl_scrape_page,
+    parse_rfc_or_iso_date,
+    strip_html,
+)
+
+logger = logging.getLogger(__name__)
+
+EU_GRID_KEYWORDS: tuple[str, ...] = (
+    # English
+    "data centre",
+    "data center",
+    "substation",
+    "transformer",
+    "interconnector",
+    "interconnection",
+    "connection",
+    "queue",
+    "battery",
+    "bess",
+    "energy storage",
+    "storage",
+    "flexibility",
+    "congestion",
+    "transmission",
+    "hvdc",
+    "grid",
+    "adequacy",
+    "tyndp",
+    "mw",
+    "gw",
+    # German (BNetzA / TenneT)
+    "stromnetz",
+    "netzausbau",
+    "netzanschluss",
+    "rechenzentrum",
+    "rechenzentren",
+    "batteriespeicher",
+    "großspeicher",
+    "umspannwerk",
+    "transformator",
+    "höchstspannung",
+    "speicher",
+    # French (RTE)
+    "raccordement",
+    "centre de données",
+    "centres de données",
+    "stockage",
+    "batterie",
+    "poste électrique",
+    "transformateur",
+    "réseau",
+    "haute tension",
+    "interconnexion",
+)
+
+
+def _matches_eu(text: str) -> bool:
+    lowered = text.lower()
+    return any(kw in lowered for kw in EU_GRID_KEYWORDS)
+
+
+def _extract_localized_value(val: Any) -> tuple[str, str]:
+    """Extract `(text, lang)` from EU TED multilingual field structures."""
+    if isinstance(val, str):
+        return val.strip(), "en"
+    if isinstance(val, list) and val:
+        return _extract_localized_value(val[0])
+    if isinstance(val, dict):
+        if "eng" in val:
+            text, _ = _extract_localized_value(val["eng"])
+            return text, "en"
+        for lang_code, content in val.items():
+            text, _ = _extract_localized_value(content)
+            if text:
+                return text, str(lang_code)[:2].lower()
+    return "", "en"
+
+
+class EuTedScout(BaseScout):
+    """EU TED (Tenders Electronic Daily) API v3 query for HV substations, transformers, and BESS tenders."""
+
+    source_name = "eu_ted_tenders"
+    region: SignalRegion = "EU"
+    is_free_api = True
+    api_url = "https://api.ted.europa.eu/v3/notices/search"
+
+    # CPV codes:
+    # 31170000 = Transformers | 31210000 = Switchgear / control | 31440000 = Batteries
+    # 45232220 = Substation construction work | 45232221 = Transformer substation
+    ted_query = "classification-cpv IN (31170000 31210000 31440000 45232220 45232221)"
+
+    async def fetch(self, client: httpx.AsyncClient) -> list[ScoutSignal]:
+        payload = {
+            "query": self.ted_query,
+            "fields": [
+                "publication-number",
+                "notice-title",
+                "buyer-name",
+                "publication-date",
+                "classification-cpv",
+            ],
+            "limit": 15,
+            "page": 1,
+            "scope": "ACTIVE",
+        }
+        resp = await client.post(
+            self.api_url,
+            headers={"Accept": "application/json", "Content-Type": "application/json"},
+            json=payload,
+            timeout=30.0,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        notices = data.get("notices") or data.get("results") or []
+
+        signals: list[ScoutSignal] = []
+        for notice in notices:
+            pub_num = str(notice.get("publication-number") or "").strip()
+            if not pub_num:
+                continue
+
+            title, lang = _extract_localized_value(notice.get("notice-title"))
+            buyer, _ = _extract_localized_value(notice.get("buyer-name"))
+            pub_date = str(notice.get("publication-date") or "")
+            cpvs = notice.get("classification-cpv") or []
+            cpv_str = ", ".join(str(c) for c in cpvs) if isinstance(cpvs, list) else str(cpvs)
+
+            if not title:
+                title = f"EU TED Grid/BESS Tender {pub_num}"
+
+            notice_url = f"https://ted.europa.eu/en/notice/-/detail/{pub_num}"
+            raw_text = (
+                f"EU TED Tender {pub_num} | Buyer: {buyer or 'Undisclosed'} | "
+                f"Published: {pub_date or 'N/A'} | CPV: {cpv_str or 'N/A'}\n\n{title}"
+            )
+
+            signals.append(
+                ScoutSignal(
+                    source_name=self.source_name,
+                    region=self.region,
+                    original_language=lang or "en",
+                    raw_url=notice_url,
+                    title=f"[EU TED] {title}",
+                    raw_text=raw_text,
+                    scraped_at=parse_rfc_or_iso_date(pub_date),
+                )
+            )
+
+        return signals
+
+
+class _FirecrawlTsoBaseScout(BaseScout):
+    """Shared Firecrawl / HTML / RSS scraper base for European TSO newsrooms."""
+
+    region: SignalRegion = "EU"
+    page_urls: tuple[str, ...] = ()
+    rss_urls: tuple[str, ...] = ()
+
+    async def fetch(self, client: httpx.AsyncClient) -> list[ScoutSignal]:
+        signals: list[ScoutSignal] = []
+        seen_urls: set[str] = set()
+        errors: list[Exception] = []
+        any_source_ok = False
+
+        # 1. Try RSS feeds first when available (fast, structured, zero-key)
+        for rss_url in self.rss_urls:
+            try:
+                resp = await client.get(rss_url)
+                resp.raise_for_status()
+                any_source_ok = True
+                parsed = feedparser.parse(resp.text)
+                for entry in parsed.entries:
+                    title = strip_html(entry.get("title") or "")
+                    link = (entry.get("link") or "").strip()
+                    summary = strip_html(entry.get("summary") or entry.get("description") or "")
+                    if not title or not link or link in seen_urls:
+                        continue
+                    combined = f"{title}\n\n{summary}".strip()
+                    if not _matches_eu(combined):
+                        continue
+                    seen_urls.add(link)
+                    signals.append(
+                        ScoutSignal(
+                            source_name=self.source_name,
+                            region=self.region,
+                            original_language=self.original_language,
+                            raw_url=link,
+                            title=title,
+                            raw_text=combined,
+                            scraped_at=parse_rfc_or_iso_date(
+                                entry.get("published") or entry.get("updated")
+                            ),
+                        )
+                    )
+            except Exception as exc:
+                errors.append(exc)
+                logger.warning("%s RSS fetch failed (%s): %s", self.source_name, rss_url, exc)
+
+        # 2. Scrape HTML/JS pages via Firecrawl (or httpx fallback)
+        for page_url in self.page_urls:
+            try:
+                scraped = await firecrawl_scrape_page(page_url, client, self.settings)
+                any_source_ok = True
+                if scraped.get("via") == "firecrawl":
+                    candidates = extract_markdown_links(scraped.get("markdown", ""), page_url)
+                else:
+                    soup = BeautifulSoup(scraped.get("html", ""), "html.parser")
+                    candidates = []
+                    for tag in soup.select("article a[href], .news a[href], main a[href]"):
+                        txt = strip_html(tag.get_text(" ", strip=True))
+                        href = urljoin(page_url, str(tag["href"]))
+                        if len(txt) >= 24:
+                            candidates.append((txt, href))
+
+                for title, href in candidates:
+                    if href in seen_urls or not _matches_eu(title):
+                        continue
+                    seen_urls.add(href)
+                    signals.append(
+                        ScoutSignal(
+                            source_name=self.source_name,
+                            region=self.region,
+                            original_language=self.original_language,
+                            raw_url=href,
+                            title=title,
+                            raw_text=f"{self.source_name} update ({page_url}): {title}",
+                        )
+                    )
+            except Exception as exc:
+                errors.append(exc)
+                logger.warning("%s page scrape failed (%s): %s", self.source_name, page_url, exc)
+
+        if not signals and not any_source_ok and errors:
+            raise errors[0]
+
+        return signals
+
+
+class EntsoeScout(_FirecrawlTsoBaseScout):
+    """ENTSO-E pan-European TSO newsroom & grid adequacy scout."""
+
+    source_name = "entsoe_tso"
+    original_language = "en"
+    is_free_api = True
+    page_urls = ("https://www.entsoe.eu/news/",)
+
+
+class EirGridScout(_FirecrawlTsoBaseScout):
+    """EirGrid (Ireland) — Dublin data center load & transmission constraint scout."""
+
+    source_name = "eirgrid_ireland"
+    original_language = "en"
+    is_free_api = False
+    page_urls = ("https://www.eirgrid.ie/news",)
+
+
+class BnetzaTennetScout(_FirecrawlTsoBaseScout):
+    """Bundesnetzagentur (BNetzA) & TenneT Germany — grid expansion, BESS & data center scout."""
+
+    source_name = "bnetza_tennet_de"
+    original_language = "de"
+    is_free_api = True
+    rss_urls = (
+        "https://www.bundesnetzagentur.de/SiteGlobals/Functions/RSSFeed/DE/RSSNewsfeed/RSSNewsfeed_Pressemitteilungen.xml",
+    )
+    page_urls = ("https://www.tennet.eu/news",)
+
+
+class NesoUkScout(_FirecrawlTsoBaseScout):
+    """NESO (UK National Energy System Operator) — connections queue reform & BESS scout."""
+
+    source_name = "neso_uk"
+    original_language = "en"
+    is_free_api = False
+    page_urls = ("https://www.neso.energy/news",)
+
+
+class RteFranceScout(_FirecrawlTsoBaseScout):
+    """RTE (France) — French HV grid connections, nuclear/BESS & data center scout."""
+
+    source_name = "rte_france"
+    original_language = "fr"
+    is_free_api = False
+    page_urls = ("https://www.rte-france.com/actualites",)
+
+
+EU_SCOUTS: list[type[BaseScout]] = [
+    EuTedScout,
+    EntsoeScout,
+    EirGridScout,
+    BnetzaTennetScout,
+    NesoUkScout,
+    RteFranceScout,
+]
