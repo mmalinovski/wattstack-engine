@@ -383,7 +383,121 @@
     .htmx-indicator { display: none; font-size: 12px; color: var(--amber); }
     .htmx-request .htmx-indicator,
     .htmx-request.htmx-indicator { display: inline; }
+
+    .kit-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .btn-sm {
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .social-kit {
+      margin-top: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .kit-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+
+    .kit-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .kit-card-title {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ice-blue);
+    }
+
+    .kit-pre {
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+      white-space: pre-wrap;
+      max-height: 150px;
+      overflow-y: auto;
+      font-family: inherit;
+    }
+
+    .subject-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 0;
+      border-top: 1px solid rgba(51, 65, 85, 0.55);
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .subject-row:first-of-type { border-top: none; }
   </style>
+  <script>
+    function flashBtn(btn, label) {
+      const original = btn.dataset.origLabel || btn.textContent;
+      btn.dataset.origLabel = original;
+      btn.textContent = label;
+      setTimeout(() => { btn.textContent = original; }, 2000);
+    }
+
+    async function copyPlainFromId(elId, btn) {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      const text = el.value !== undefined ? el.value : el.textContent;
+      await navigator.clipboard.writeText(text.trim());
+      flashBtn(btn, "Copied ✓");
+    }
+
+    async function copyTextValue(text, btn) {
+      await navigator.clipboard.writeText(text);
+      flashBtn(btn, "Copied ✓");
+    }
+
+    async function copyRichForBeehiiv(btn) {
+      const htmlEl = document.getElementById("beehiiv-html-source");
+      const mdEl = document.getElementById("issue-raw");
+      if (!htmlEl) return;
+      const html = htmlEl.value;
+      const plain = mdEl ? mdEl.textContent : html;
+      try {
+        if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+          const item = new ClipboardItem({
+            "text/html": new Blob([html], { type: "text/html" }),
+            "text/plain": new Blob([plain], { type: "text/plain" }),
+          });
+          await navigator.clipboard.write([item]);
+          flashBtn(btn, "Copied for Beehiiv ✓");
+          return;
+        }
+      } catch (e) {
+        // Fallback to plain text clipboard
+      }
+      await navigator.clipboard.writeText(plain);
+      flashBtn(btn, "Copied Markdown ✓");
+    }
+  </script>
 </head>
 <body>
   <header class="topbar">

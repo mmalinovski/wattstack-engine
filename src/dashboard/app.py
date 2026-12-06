@@ -27,7 +27,11 @@ from src.dashboard.auth import (
     verify_session_from_request,
 )
 from src.db import get_supabase_client
-from src.publishers.beehiiv import create_beehiiv_scheduled_draft
+from src.publishers.beehiiv import (
+    append_sponsor_footer,
+    attach_chart_url_in_markdown,
+    create_beehiiv_scheduled_draft,
+)
 from src.publishers.social import next_publish_slot_est
 from src.scouts.runner import run_scouts
 
@@ -214,6 +218,50 @@ def _render_newsletter_preview_html(markdown_body: str | None) -> str:
     return html
 
 
+def _build_beehiiv_clipboard_html(issue: dict[str, Any] | None, cfg: Settings) -> str:
+    """Build clean semantic HTML (with hosted chart + sponsor footer) ready to paste into Beehiiv."""
+    if not issue:
+        return ""
+    md_body = str(issue.get("markdown_body") or "")
+    chart_path = str(issue.get("chart_path") or "")
+    hosted_url = chart_path if chart_path.startswith("https://") else None
+    enriched = attach_chart_url_in_markdown(md_body, hosted_url)
+    enriched = append_sponsor_footer(enriched, settings=cfg)
+    return _MD_RENDERER.render(enriched)
+
+
+def _extract_social_kit(issue: dict[str, Any] | None) -> dict[str, Any]:
+    if not issue:
+        return {"subject_lines": [], "linkedin_post": "", "x_thread": [], "x_thread_text": ""}
+    social = issue.get("social_posts_json") or {}
+    if not isinstance(social, dict):
+        social = {}
+    subjects = [str(s) for s in (social.get("subject_lines") or []) if s]
+    linkedin = str(social.get("linkedin_post") or "").strip()
+    x_list = [str(t).strip() for t in (social.get("x_thread") or []) if str(t).strip()]
+    return {
+        "subject_lines": subjects,
+        "linkedin_post": linkedin,
+        "x_thread": x_list,
+        "x_thread_text": "\n\n".join(x_list),
+    }
+
+
+def _issue_template_context(
+    issue: dict[str, Any] | None,
+    cfg: Settings,
+    push_feedback: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    return {
+        "issue": issue,
+        "issue_html": _render_newsletter_preview_html(issue.get("markdown_body")) if issue else "",
+        "beehiiv_clipboard_html": _build_beehiiv_clipboard_html(issue, cfg),
+        "chart_img_url": _chart_url_for_template(issue.get("chart_path")) if issue else None,
+        "social_kit": _extract_social_kit(issue),
+        "push_feedback": push_feedback,
+    }
+
+
 def create_dashboard_app(
     *,
     settings: Settings | None = None,
@@ -332,12 +380,9 @@ def create_dashboard_app(
                 "auth_enabled": cfg.require_dashboard_auth,
                 "user_email": getattr(request.state, "user_email", None),
                 "supabase_configured": cfg.has_supabase,
-                "issue": issue,
-                "issue_html": _render_newsletter_preview_html(issue.get("markdown_body")) if issue else "",
-                "chart_img_url": _chart_url_for_template(issue.get("chart_path")) if issue else None,
                 "scraper_runs": store.list_scraper_runs(limit=20),
                 "scored_events": store.list_scored_events(limit=15),
-                "push_feedback": None,
+                **_issue_template_context(issue, cfg, push_feedback=None),
             },
         )
 
@@ -397,47 +442,52 @@ def create_dashboard_app(
 
         if has_beehiiv:
             slot = next_publish_slot_est(hour_est=cfg.social_schedule_hour_est)
-            beehiiv_res = await create_beehiiv_scheduled_draft(
-                subject_line=str(issue.get("subject_line", "WattStack Briefing")),
-                markdown_body=str(issue.get("markdown_body", "")),
-                fact_check_passed=qa_score > 0.0,
-                chart_path=issue.get("chart_path"),
-                scheduled_at=slot,
-                status="draft",
-                settings=cfg,
-                db_client=db_client,
-            )
-            updated = store.mark_issue_pushed(
-                issue_id,
-                status="scheduled",
-                beehiiv_post_id=beehiiv_res.get("beehiiv_post_id"),
-            ) or issue
-            feedback = {
-                "kind": "ok",
-                "message": (
-                    f"Pushed to Beehiiv (post_id={beehiiv_res.get('beehiiv_post_id')}, "
-                    f"slot={slot.strftime('%Y-%m-%d %H:%M UTC')})."
-                ),
-            }
+            try:
+                beehiiv_res = await create_beehiiv_scheduled_draft(
+                    subject_line=str(issue.get("subject_line", "WattStack Briefing")),
+                    markdown_body=str(issue.get("markdown_body", "")),
+                    fact_check_passed=qa_score > 0.0,
+                    chart_path=issue.get("chart_path"),
+                    scheduled_at=slot,
+                    status="draft",
+                    settings=cfg,
+                    db_client=db_client,
+                )
+                updated = store.mark_issue_pushed(
+                    issue_id,
+                    status="scheduled",
+                    beehiiv_post_id=beehiiv_res.get("beehiiv_post_id"),
+                ) or issue
+                feedback = {
+                    "kind": "ok",
+                    "message": (
+                        f"Pushed to Beehiiv (post_id={beehiiv_res.get('beehiiv_post_id')}, "
+                        f"slot={slot.strftime('%Y-%m-%d %H:%M UTC')})."
+                    ),
+                }
+            except Exception as exc:
+                updated = store.mark_issue_pushed(issue_id, status="approved") or issue
+                feedback = {
+                    "kind": "warn",
+                    "message": (
+                        f"Marked APPROVED, but Beehiiv API returned an error ({exc}). "
+                        "Use 'Copy for Beehiiv' below to paste directly into Beehiiv Free!"
+                    ),
+                }
         else:
             updated = store.mark_issue_pushed(issue_id, status="approved") or issue
             feedback = {
                 "kind": "warn",
                 "message": (
-                    "Marked APPROVED locally. Set BEEHIIV_API_KEY and BEEHIIV_PUBLICATION_ID in .env "
-                    "to push directly to Beehiiv."
+                    "Marked APPROVED. Use 'Copy for Beehiiv' below to paste straight into Beehiiv Free "
+                    "(or set BEEHIIV_API_KEY + BEEHIIV_PUBLICATION_ID on a Pro plan for direct API push)."
                 ),
             }
 
         return templates.TemplateResponse(
             request=request,
             name="partials/issue_preview.html",
-            context={
-                "issue": updated,
-                "issue_html": _render_newsletter_preview_html(updated.get("markdown_body")),
-                "chart_img_url": _chart_url_for_template(updated.get("chart_path")),
-                "push_feedback": feedback,
-            },
+            context=_issue_template_context(updated, cfg, push_feedback=feedback),
         )
 
     return app

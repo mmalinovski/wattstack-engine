@@ -1,8 +1,16 @@
 <div class="panel-header">
   <h2 id="issue-heading">Latest Generated Issue Preview</h2>
   {% if issue %}
-  <div style="display:flex; align-items:center; gap:10px;">
+  <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
     <span id="push-spinner" class="htmx-indicator">Pushing to Beehiiv&hellip;</span>
+    <button
+      type="button"
+      class="btn btn-secondary"
+      onclick="copyRichForBeehiiv(this)"
+      title="Copies formatted HTML + hosted chart + sponsor footer ready to paste straight into Beehiiv Free"
+    >
+      Copy for Beehiiv
+    </button>
     <button
       type="button"
       class="btn"
@@ -24,6 +32,8 @@
 {% endif %}
 
 {% if issue %}
+<textarea id="beehiiv-html-source" hidden>{{ beehiiv_clipboard_html }}</textarea>
+
 <div class="issue-grid">
   <div>
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
@@ -78,10 +88,85 @@
     </div>
     {% if chart_img_url %}
       <img src="{{ chart_img_url }}" alt="WattStack 1200x675 Data Chart" />
+      <div class="kit-actions">
+        <a
+          href="{{ chart_img_url }}"
+          target="_blank"
+          rel="noopener noreferrer"
+          download
+          class="btn btn-secondary btn-sm"
+        >
+          Download / Open Chart PNG
+        </a>
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          onclick="copyTextValue('{{ chart_img_url }}', this)"
+        >
+          Copy Chart URL
+        </button>
+      </div>
     {% else %}
       <div class="empty" style="border:1px dashed #334155; border-radius:8px;">
         No chart PNG attached yet. Run <code>python -m src.agents.graph --test</code> to render one.
       </div>
+    {% endif %}
+
+    {% if social_kit.subject_lines or social_kit.linkedin_post or social_kit.x_thread %}
+    <div class="social-kit">
+      {% if social_kit.subject_lines %}
+      <div class="kit-card">
+        <div class="kit-card-head">
+          <span class="kit-card-title">Subject Line Options</span>
+        </div>
+        {% for subj in social_kit.subject_lines %}
+        <div class="subject-row">
+          <span>{{ loop.index }}. {{ subj }}</span>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            data-copy="{{ subj }}"
+            onclick="copyTextValue(this.dataset.copy, this)"
+          >
+            Copy
+          </button>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if social_kit.linkedin_post %}
+      <div class="kit-card">
+        <div class="kit-card-head">
+          <span class="kit-card-title">LinkedIn Chart Post</span>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            onclick="copyPlainFromId('kit-linkedin', this)"
+          >
+            Copy LinkedIn Post
+          </button>
+        </div>
+        <div id="kit-linkedin" class="kit-pre">{{ social_kit.linkedin_post }}</div>
+      </div>
+      {% endif %}
+
+      {% if social_kit.x_thread %}
+      <div class="kit-card">
+        <div class="kit-card-head">
+          <span class="kit-card-title">X Thread ({{ social_kit.x_thread | length }} Posts)</span>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            onclick="copyPlainFromId('kit-x-thread', this)"
+          >
+            Copy X Thread
+          </button>
+        </div>
+        <div id="kit-x-thread" class="kit-pre">{{ social_kit.x_thread_text }}</div>
+      </div>
+      {% endif %}
+    </div>
     {% endif %}
   </div>
 </div>

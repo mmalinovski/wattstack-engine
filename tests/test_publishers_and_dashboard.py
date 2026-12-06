@@ -183,6 +183,11 @@ def test_ops_dashboard_renders_panels_and_approve_push(tmp_path: Path) -> None:
         "subject_line": "1,800 MW PJM Co-Location Tariff",
         "markdown_body": "# Lead Signal\n1,800 MW approved.",
         "chart_path": str(png_file),
+        "social_posts_json": {
+            "subject_lines": ["Option 1", "Option 2", "Option 3"],
+            "linkedin_post": "PJM cleared 1,800 MW co-location tariff.",
+            "x_thread": ["1/ PJM 1,800 MW.", "2/ Primary filing link."],
+        },
         "qa_score": 9.5,
         "status": "draft",
         "beehiiv_post_id": None,
@@ -211,7 +216,11 @@ def test_ops_dashboard_renders_panels_and_approve_push(tmp_path: Path) -> None:
 
     home = client.get("/")
     assert home.status_code == 200
+    assert "Copy for Beehiiv" in home.text
     assert "Approve &amp; Push to Beehiiv" in home.text
+    assert "Download / Open Chart PNG" in home.text
+    assert "Copy LinkedIn Post" in home.text
+    assert "Copy X Thread" in home.text
     assert "1,800 MW PJM Co-Location Tariff" in home.text
     assert "<h1>Lead Signal</h1>" in home.text
     assert "sec_edgar_filings" in home.text
