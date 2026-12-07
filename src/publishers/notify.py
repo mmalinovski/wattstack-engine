@@ -103,7 +103,7 @@ async def send_ops_notification(
                     {
                         "type": "image",
                         "image_url": chart_url,
-                        "alt_text": "WattStack 1200x675 Chart",
+                        "alt_text": "Megawatt Brief 1200x675 Chart",
                     }
                 )
             resp = await client.post(slack_url, json={"text": headline, "blocks": blocks})

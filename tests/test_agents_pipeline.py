@@ -79,7 +79,7 @@ def test_chart_html_contains_required_dark_slate_palette_and_watermark() -> None
     assert "#0F172A" in html
     assert "#F59E0B" in html
     assert "#38BDF8" in html
-    assert "WATTSTACK" in html
+    assert "MEGAWATT BRIEF" in html
     assert "FERC, TenneT" in html
 
 

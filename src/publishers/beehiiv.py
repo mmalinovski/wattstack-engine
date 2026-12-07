@@ -62,7 +62,7 @@ def attach_chart_url_in_markdown(markdown_body: str, chart_url: str | None) -> s
         markdown_body,
     )
     if chart_url not in updated:
-        updated = f"![WattStack Data Chart]({chart_url})\n\n{updated}"
+        updated = f"![Megawatt Brief Data Chart]({chart_url})\n\n{updated}"
     return updated
 
 
@@ -79,7 +79,7 @@ def append_sponsor_footer(
     cta = (cta_text or cfg.sponsor_footer_cta).strip()
     footer = (
         "\n\n---\n"
-        "### Partner With WattStack\n"
+        "### Partner With Megawatt Brief\n"
         f"{cta} "
         f"[Book a self-serve sponsor slot →]({url})\n"
     )

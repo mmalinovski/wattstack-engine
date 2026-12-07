@@ -217,7 +217,7 @@ def verifier_critic_node(
             if not featured_ids or str(s.get("id", "")) in featured_ids
         ]
         prompt = (
-            "You are WattStack's combined Fact-Checker & Senior Editor.\n"
+            "You are Megawatt Brief's combined Fact-Checker & Senior Editor.\n"
             "1. FACT-CHECK: Cross-check EVERY number, MW figure, currency amount, date, entity, and URL "
             "in the draft against RAW_SIGNALS and ENTITY_CONTEXT. Set `fact_check_passed=false` if ANY claim is unsupported.\n"
             "2. EDITOR SCORE (1-10): Score strictly on Stratechery x SemiAnalysis narrative quality (score < 9 if it reads like a dry press-release summary):\n"

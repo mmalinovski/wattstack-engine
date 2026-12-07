@@ -68,7 +68,7 @@ def _build_offline_writer_package(state: EditorialState) -> WriterPackage:
 
     subject_lines = [
         f"{lead_mw or 'Grid Bottleneck'}: {lead_loc} sets new pricing floor for AI power",
-        f"WattStack: {lead_mw or 'New Filing'} in {lead_loc} + EU substation & BESS bottlenecks",
+        f"Megawatt Brief: {lead_mw or 'New Filing'} in {lead_loc} + EU substation & BESS bottlenecks",
         f"{lead_capex or lead_mw}: Who actually gets firm grid capacity by {lead_timeline}",
     ]
 
@@ -136,7 +136,7 @@ def _build_offline_writer_package(state: EditorialState) -> WriterPackage:
             *radar_lines,
             "",
             "---",
-            "*WattStack tracks primary US + EU regulatory dockets, ISO/TSO queues, and utility filings. Every figure traces to source documents.*",
+            "*Megawatt Brief tracks primary US + EU regulatory dockets, ISO/TSO queues, and utility filings. Every figure traces to source documents.*",
         ]
     )
 
@@ -147,7 +147,7 @@ def _build_offline_writer_package(state: EditorialState) -> WriterPackage:
         f"• Capacity / Value: {lead_metrics_clause}\n"
         f"• Transatlantic spread: {len([e for e in radar if e.get('region') == 'US'])} US + "
         f"{len([e for e in radar if e.get('region') == 'EU'])} EU grid & BESS filings tracked in this issue\n\n"
-        f"Full breakdown + primary source links in WattStack ({lead_url})."
+        f"Full breakdown + primary source links in Megawatt Brief ({lead_url})."
     )
 
     x_thread = [
@@ -207,7 +207,7 @@ def writer_node(
         radar_count = len(radar_events)
 
         prompt = (
-            "Draft the WattStack B2B intelligence issue using ONLY verified facts from LEAD_SIGNAL, "
+            "Draft the Megawatt Brief B2B intelligence issue using ONLY verified facts from LEAD_SIGNAL, "
             "RADAR_EVENTS, and ENTITY_CONTEXT.\n\n"
             "YOUR #1 GOAL: Make this read like a gripping Stratechery × SemiAnalysis column — NOT a press-release summary.\n"
             "Find the hidden tension or paradox connecting LEAD_SIGNAL with 1-2 other filings in RADAR_EVENTS, "
@@ -236,11 +236,11 @@ def writer_node(
             "4. `linkedin_post`: 1 high-engagement narrative LinkedIn post (130-190 words) accompanying the 1200x675 PNG chart:\n"
             "   - Lines 1-2: Scroll-stopping paradox hook with a hard number (visible above '...see more').\n"
             "   - Body: 3-4 crisp data points showing the pattern.\n"
-            "   - Close: 1 sharp opinionated thesis + `Primary filings dissected weekly in WattStack.` Zero hashtag spam.\n"
+            "   - Close: 1 sharp opinionated thesis + `Primary filings dissected weekly in Megawatt Brief.` Zero hashtag spam.\n"
             "5. `x_thread`: 3-4 punchy tweets (<= 255 chars each):\n"
             "   - Tweet 1: Sharpest paradox + number + `[Chart]` cue — NO external URL in Tweet 1.\n"
             "   - Tweets 2-3: Connect the verified US/EU numbers into the narrative.\n"
-            "   - Final tweet: Primary source link + clean WattStack CTA.\n\n"
+            "   - Final tweet: Primary source link + clean Megawatt Brief CTA.\n\n"
             "STORY CRAFT RULES (INVENT FRESH PHRASING EVERY ISSUE — ZERO CANNED CATCHPHRASES):\n"
             "- Headline: Name the exact tension or paradox in THIS cycle's numbers (e.g., capex vs. lead times, load growth vs. queue rules, BESS vs. retired thermal) — never reuse a template headline.\n"
             "- Beat 1 (Hook): Open immediately with a verified figure from LEAD_SIGNAL, then pivot to a second verified filing from RADAR_EVENTS to expose the larger transatlantic or grid-wide pattern.\n"

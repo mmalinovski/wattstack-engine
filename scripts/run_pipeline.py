@@ -142,7 +142,7 @@ async def execute_pipeline(
             summary["editorial"] = {"status": "aborted_no_qualifying_signals"}
             return summary
 
-        subject_lines = final_state.get("subject_lines") or ["WattStack Grid Briefing"]
+        subject_lines = final_state.get("subject_lines") or ["Megawatt Brief Grid Briefing"]
         primary_subject = subject_lines[0]
         preview_text = str(final_state.get("preview_text") or "")
         newsletter_md = final_state.get("newsletter_markdown", "")

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=1200, initial-scale=1.0" />
-  <title>{{ chart.title }} — WattStack</title>
+  <title>{{ chart.title }} — Megawatt Brief</title>
   {% if inline_chartjs %}
   <script>{{ inline_chartjs | safe }}</script>
   {% else %}
@@ -200,7 +200,7 @@
       </div>
       <div class="brand-lockup">
         <div class="brand-wordmark">
-          <span class="brand-dot"></span>WATTSTACK
+          <span class="brand-dot"></span>MEGAWATT BRIEF
         </div>
         <div class="brand-sub">US &middot; EU Grid &amp; BESS</div>
       </div>
@@ -208,12 +208,12 @@
 
     <main class="canvas-panel">
       <canvas id="wattstackChart"></canvas>
-      <div class="watermark">WATTSTACK</div>
+      <div class="watermark">MEGAWATT BRIEF</div>
     </main>
 
     <footer class="footer">
       <div class="source"><strong>Source:</strong> {{ chart.source_attribution }}</div>
-      <div class="watermark-tag">WATTSTACK &middot; VERIFIED PRIMARY FILINGS</div>
+      <div class="watermark-tag">MEGAWATT BRIEF &middot; VERIFIED PRIMARY FILINGS</div>
     </footer>
   </div>
 

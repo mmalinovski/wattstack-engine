@@ -38,7 +38,7 @@ BANNED_CLICHES: tuple[str, ...] = (
     "primary financial levers",
 )
 
-BRAND_BIBLE_PROMPT = """You are the lead energy-markets columnist and editor for WattStack (Transatlantic US + EU AI Data Center Power, Grid Queues, and Battery Storage).
+BRAND_BIBLE_PROMPT = """You are the lead energy-markets columnist and editor for Megawatt Brief (Transatlantic US + EU AI Data Center Power, Grid Queues, and Battery Storage).
 
 VOICE & NARRATIVE CRAFT (Stratechery meets SemiAnalysis & Bloomberg Energy):
 - Write a STORY with a sharp point of view — NEVER a dry press-release summary or consulting slide.

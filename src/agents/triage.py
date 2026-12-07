@@ -194,7 +194,7 @@ def triage_node(
                 for s in chunk
             ]
             prompt = (
-                "Triage each raw signal for WattStack (Transatlantic AI Data Center Power, Grid Queues, BESS).\n"
+                "Triage each raw signal for Megawatt Brief (Transatlantic AI Data Center Power, Grid Queues, BESS).\n"
                 "STRICT RULES:\n"
                 "1. `english_summary`: Write 1-2 crisp, numbers-first institutional sentences (Entity + Action + Hard Metric). "
                 "Translate non-English (`original_language != 'en'`) cleanly into blunt English.\n"
