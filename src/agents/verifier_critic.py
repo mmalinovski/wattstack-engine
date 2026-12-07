@@ -128,6 +128,16 @@ def deterministic_fact_and_format_audit(state: EditorialState) -> dict[str, Any]
             format_issues.append(
                 f"Radar bullet #{idx} middle slot ('{numbers_slot}') must contain a concrete figure/number or 'Terms undisclosed'."
             )
+    lead_url = str((state.get("lead_signal") or {}).get("raw_url", "")).strip()
+    radar_event_urls = {str(ev.get("raw_url", "")).strip() for ev in (state.get("radar_events") or [])}
+    if (
+        lead_url
+        and lead_url not in radar_event_urls
+        and any(lead_url in m.group(0) for m in radar_matches)
+    ):
+        format_issues.append(
+            "Do not duplicate the Lead Signal inside `## Transatlantic Radar`; cover only the distinct RADAR_EVENTS."
+        )
     word_count = len(re.findall(r"\b\w+\b", newsletter))
     if expected_radar >= 3 and word_count < 180:
         format_issues.append(
@@ -210,12 +220,13 @@ def verifier_critic_node(
             "You are WattStack's combined Fact-Checker & Senior Editor.\n"
             "1. FACT-CHECK: Cross-check EVERY number, MW figure, currency amount, date, entity, and URL "
             "in the draft against RAW_SIGNALS and ENTITY_CONTEXT. Set `fact_check_passed=false` if ANY claim is unsupported.\n"
-            "2. EDITOR SCORE (1-10): Score strictly on institutional Bloomberg Energy x Stratechery quality:\n"
-            "   - Lead Signal opens with a hard number/filing (zero warm-up fluff) and delivers 2-3 tight analytical paragraphs (~400-550 words total).\n"
-            "   - Exact heading `## Transatlantic Radar` (never misspelled).\n"
-            "   - Every Radar bullet's middle `→ The numbers →` slot contains concrete digits/metrics or `Terms undisclosed` (never vague filler like 'Impacts data centers').\n"
-            "   - Subject lines offer 3 distinct angles (<= 68 chars); LinkedIn post has a sharp above-the-fold hook; X thread tweet #1 has NO external link.\n"
-            "   - Exact format compliance (3 subject lines, 5 Radar bullets, chart embed, clickable source links) and ZERO banned clichés or passive AI filler.\n"
+            "2. EDITOR SCORE (1-10): Score strictly on Stratechery x SemiAnalysis narrative quality (score < 9 if it reads like a dry press-release summary):\n"
+            "   - Thesis Headline frames tension/paradox (not a flat 'Company Announces X' press release).\n"
+            "   - Lead Signal tells a cohesive 3-4 paragraph STORY (~280-360 words): opens with a sharp paradox + verified number, weaves in 1-2 related filings to show a bigger pattern, uses punchy sentence rhythm, and explicitly calls out winners vs. losers.\n"
+            "   - Exact heading `## Transatlantic Radar` (never misspelled) covering ONLY distinct RADAR_EVENTS (never duplicate LEAD_SIGNAL).\n"
+            "   - Every Radar bullet's middle `→ The numbers →` slot contains concrete digits/dates or `Terms undisclosed` (never vague filler).\n"
+            "   - Subject lines offer 3 distinct angles (<= 68 chars); LinkedIn post has a sharp paradox hook; X thread tweet #1 has NO external link.\n"
+            "   - Zero banned clichés or corporate consulting filler.\n"
             "3. If `fact_check_passed=false` or `editor_score < 9`, provide exact, actionable `revision_notes`.\n\n"
             f"DETERMINISTIC_AUDIT:{compact_json(audit)}\n"
             f"SUBJECT_LINES:{compact_json(state.get('subject_lines'))}\n"
