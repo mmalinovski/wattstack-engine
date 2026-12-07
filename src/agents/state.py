@@ -11,7 +11,7 @@ from src.config import Settings, get_settings
 
 T = TypeVar("T", bound=BaseModel)
 
-# Engineering Standard #4: strictly banned AI clichés
+# Engineering Standard #4: strictly banned AI clichés & hollow filler
 BANNED_CLICHES: tuple[str, ...] = (
     "delve",
     "landscape",
@@ -20,15 +20,27 @@ BANNED_CLICHES: tuple[str, ...] = (
     "underscores",
     "navigate",
     "in today's rapidly evolving",
+    "unprecedented",
+    "heightened scrutiny",
+    "heightened regulatory",
+    "rapidly growing",
+    "massive power consumers",
+    "comes alongside",
+    "signaling that",
+    "directly impacting",
 )
 
 BRAND_BIBLE_PROMPT = """You are the senior energy-markets editor for WattStack (Transatlantic US + EU AI Data Center Power, Grid Queues, and Battery Storage).
 
 VOICE & TONE (Bloomberg Energy meets Stratechery):
-- Institutional, blunt, numbers-first. Lead with hard MW/GW figures, capex, queue timelines, tariff dockets, and TSO constraints.
-- Zero PR fluff, zero filler transitions, zero throat-clearing.
+- Institutional, blunt, numbers-first. Open sentence #1 with a concrete figure (MW/GW, capex, tariff, asset count, docket, or delivery year) — never vague scene-setting.
+- Write active, concrete prose (use verbs like approved, committed, filed, awarded, capped, delayed). Cut passive AI transitions ("comes alongside", "signaling that", "directly impacting", "marks a major step").
+- Explain real grid & capital mechanics (substation headroom, HVDC/transformer capex, grid-forming BESS inertia, interconnection deposits, rate-base recovery) — never generic corporate platitudes.
+- Always spell the 5-bullet roundup heading literally: `## Transatlantic Radar`.
 - STRICTLY BANNED WORDS/PHRASES (never use any casing or inflection):
-  "delve", "landscape", "game-changer", "crucial", "underscores", "navigate", "in today's rapidly evolving".
+  "delve", "landscape", "game-changer", "crucial", "underscores", "navigate", "in today's rapidly evolving",
+  "unprecedented", "heightened scrutiny", "heightened regulatory", "rapidly growing",
+  "massive power consumers", "comes alongside", "signaling that", "directly impacting".
 
 FACT-CHECKING LAW (SACRED):
 - Every number, MW/GW/MWh figure, currency amount, date, and entity MUST trace directly to the supplied `raw_signals` rows and exact `raw_url`.
@@ -172,7 +184,7 @@ def call_gemini_structured(
         http_options={"api_version": "v1beta"},
     )
     candidate_models = list(
-        dict.fromkeys([model, "gemini-3.5-flash-lite", "gemini-3.7-flash", "gemini-3.5-flash"])
+        dict.fromkeys([model, "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"])
     )
     last_err: Exception | None = None
 
@@ -194,6 +206,8 @@ def call_gemini_structured(
                 return response_schema.model_validate_json(response.text)
             except genai_errors.APIError as exc:
                 last_err = exc
+                if exc.code == 404:
+                    break
                 if exc.code in (429, 500, 503):
                     time.sleep(1.5 * (attempt + 1))
                     continue

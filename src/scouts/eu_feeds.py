@@ -15,6 +15,7 @@ from src.scouts.base import (
     BaseScout,
     ScoutSignal,
     extract_markdown_links,
+    fetch_article_excerpt,
     firecrawl_scrape_page,
     parse_rfc_or_iso_date,
     strip_html,
@@ -233,6 +234,8 @@ class _FirecrawlTsoBaseScout(BaseScout):
                     if href in seen_urls or not _matches_eu(title):
                         continue
                     seen_urls.add(href)
+                    excerpt = await fetch_article_excerpt(href, client) if len(signals) < 5 else ""
+                    body = f"{title}\n\n{excerpt}".strip() if excerpt else f"{self.source_name} update ({page_url}): {title}"
                     signals.append(
                         ScoutSignal(
                             source_name=self.source_name,
@@ -240,7 +243,7 @@ class _FirecrawlTsoBaseScout(BaseScout):
                             original_language=self.original_language,
                             raw_url=href,
                             title=title,
-                            raw_text=f"{self.source_name} update ({page_url}): {title}",
+                            raw_text=body,
                         )
                     )
             except Exception as exc:

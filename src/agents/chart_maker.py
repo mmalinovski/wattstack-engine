@@ -25,13 +25,63 @@ def _slugify(text: str) -> str:
     return slug[:60] or "wattstack-chart"
 
 
+def _clean_short_label(label: str, max_len: int = 28) -> str:
+    text = re.sub(r"\s+", " ", str(label)).strip()
+    if len(text) <= max_len:
+        return text
+    # Trim on word boundary so we never cut a word in half (e.g. "Northern Virgin…")
+    cut = text[: max_len - 1].rsplit(" ", 1)[0].rstrip(" —-/,:")
+    return (cut or text[: max_len - 1].rstrip()) + "…"
+
+
+def sanitize_chart_spec(payload: dict[str, Any]) -> dict[str, Any]:
+    """Enforce crisp labels and auto-scale raw billions/millions so charts are always readable."""
+    spec = dict(payload)
+    spec["labels"] = [_clean_short_label(lbl, max_len=28) for lbl in (spec.get("labels") or [])]
+
+    datasets = [dict(ds) for ds in (spec.get("datasets") or [])]
+    positive_vals = [
+        float(v)
+        for ds in datasets
+        for v in (ds.get("data") or [])
+        if v is not None and float(v) > 0
+    ]
+
+    suffix = str(spec.get("value_suffix") or "")
+    if positive_vals:
+        min_pos = min(positive_vals)
+        # Auto-scale raw billions (>= 1B) down to compact Billions (e.g. 14,800,000,000 -> 14.8)
+        if min_pos >= 1_000_000_000:
+            for ds in datasets:
+                ds["data"] = [round(float(v) / 1_000_000_000, 2) if v else 0.0 for v in (ds.get("data") or [])]
+            if "b" not in suffix.lower():
+                suffix = f"{suffix.rstrip()}B".strip()
+            if str(spec.get("x_axis_label", "")).strip().lower() in ("", "value"):
+                spec["x_axis_label"] = "Value (Billions)"
+        elif min_pos >= 1_000_000:
+            for ds in datasets:
+                ds["data"] = [round(float(v) / 1_000_000, 1) if v else 0.0 for v in (ds.get("data") or [])]
+            if "m" not in suffix.lower():
+                suffix = f"{suffix.rstrip()}M".strip()
+            if str(spec.get("x_axis_label", "")).strip().lower() in ("", "value"):
+                spec["x_axis_label"] = "Value (Millions)"
+
+    if str(spec.get("x_axis_label", "")).strip().lower() == "value" and suffix:
+        spec["x_axis_label"] = f"Verified Scale ({suffix.strip()})"
+
+    spec["value_suffix"] = suffix
+    spec["datasets"] = datasets
+    return spec
+
+
 def render_chart_html(chart_spec: dict[str, Any] | ChartSpecPayload) -> str:
     """Render the standalone Dark Slate (#0F172A) Chart.js HTML document."""
-    payload = (
+    raw_payload = (
         chart_spec.model_dump(mode="json")
         if isinstance(chart_spec, ChartSpecPayload)
         else dict(chart_spec)
     )
+    payload = sanitize_chart_spec(raw_payload)
     env = Environment(
         loader=FileSystemLoader(str(TEMPLATES_DIR)),
         autoescape=select_autoescape(["html", "xml"]),

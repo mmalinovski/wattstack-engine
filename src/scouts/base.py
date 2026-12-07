@@ -187,6 +187,38 @@ def extract_markdown_links(markdown: str, base_url: str) -> list[tuple[str, str]
     return results
 
 
+async def fetch_article_excerpt(
+    url: str,
+    client: httpx.AsyncClient,
+    *,
+    max_chars: int = 2800,
+) -> str:
+    """Fetch a clean plain-text excerpt from a primary news/filing page so hard MW/CapEx figures are captured."""
+    try:
+        resp = await client.get(url, timeout=15.0)
+        resp.raise_for_status()
+        if "html" not in (resp.headers.get("content-type") or "").lower():
+            return ""
+        soup = BeautifulSoup(resp.text, "html.parser")
+        for noisy in soup.select("script, style, nav, footer, header, aside, form"):
+            noisy.decompose()
+        container = soup.select_one("article, main, .news-detail, .post-content") or soup.body
+        if not container:
+            return ""
+        paragraphs = [
+            re.sub(r"\s+", " ", p.get_text(" ", strip=True)).strip()
+            for p in container.select("p, li")
+        ]
+        meaningful = [p for p in paragraphs if len(p) >= 35]
+        text = "\n".join(meaningful) if meaningful else re.sub(
+            r"\s+", " ", container.get_text(" ", strip=True)
+        )
+        return text[:max_chars].strip()
+    except Exception as exc:
+        logger.debug("Article excerpt fetch skipped for %s: %s", url, exc)
+        return ""
+
+
 class BaseScout(ABC):
     """Base class for every async WattStack ingestion scout.
 

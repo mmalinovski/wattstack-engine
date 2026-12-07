@@ -16,6 +16,7 @@ from src.scouts.base import (
     BaseScout,
     ScoutSignal,
     extract_markdown_links,
+    fetch_article_excerpt,
     firecrawl_scrape_page,
     parse_rfc_or_iso_date,
     strip_html,
@@ -428,6 +429,8 @@ class ErcotFirecrawlScout(BaseScout):
                     if href in seen_urls or not _matches_any(title, ERCOT_KEYWORDS):
                         continue
                     seen_urls.add(href)
+                    excerpt = await fetch_article_excerpt(href, client) if len(signals) < 5 else ""
+                    body = f"{title}\n\n{excerpt}".strip() if excerpt else f"ERCOT update ({page_url}): {title}"
                     signals.append(
                         ScoutSignal(
                             source_name=self.source_name,
@@ -435,7 +438,7 @@ class ErcotFirecrawlScout(BaseScout):
                             original_language="en",
                             raw_url=href,
                             title=title,
-                            raw_text=f"ERCOT grid/news update from {page_url}: {title}",
+                            raw_text=body,
                         )
                     )
             except Exception as exc:

@@ -26,7 +26,11 @@ _CURRENCY_RE = re.compile(
 )
 _YEAR_DATE_RE = re.compile(r"\b(?:\d{4}-\d{2}-\d{2}|20\d{2})\b")
 _MD_LINK_RE = re.compile(r"\[[^\]]+\]\((https?://[^)\s]+)\)")
-_RADAR_LINE_RE = re.compile(r"^\s*-\s+\*\*\[(US|EU)\]\*\*\s+—.*→.*→", re.MULTILINE)
+_RADAR_LINE_RE = re.compile(
+    r"^\s*-\s+\*\*\[(US|EU)\]\*\*\s+—\s*(.+?)\s*→\s*(.+?)\s*→\s*(.+)$",
+    re.MULTILINE,
+)
+_RADAR_HEADING_RE = re.compile(r"^##\s+Transatlantic Radar\s*$", re.MULTILINE)
 
 
 def _norm(text: str) -> str:
@@ -107,11 +111,26 @@ def deterministic_fact_and_format_audit(state: EditorialState) -> dict[str, Any]
     format_issues: list[str] = []
     if len(subjects) != 3:
         format_issues.append(f"Expected exactly 3 subject lines, got {len(subjects)}.")
-    radar_matches = _RADAR_LINE_RE.findall(newsletter)
+    radar_matches = list(_RADAR_LINE_RE.finditer(newsletter))
     expected_radar = min(5, len(state.get("radar_events", [])))
+    if expected_radar > 0 and not _RADAR_HEADING_RE.search(newsletter):
+        format_issues.append(
+            "Newsletter markdown must contain the exact heading `## Transatlantic Radar` (check spelling)."
+        )
     if len(radar_matches) < expected_radar:
         format_issues.append(
             f"Expected {expected_radar} Radar bullets in '[US/EU] — What happened → The numbers → Why it matters' format, found {len(radar_matches)}."
+        )
+    for idx, match in enumerate(radar_matches, start=1):
+        numbers_slot = match.group(3).strip()
+        if not re.search(r"\d", numbers_slot) and "undisclosed" not in numbers_slot.lower():
+            format_issues.append(
+                f"Radar bullet #{idx} middle slot ('{numbers_slot}') must contain a concrete figure/number or 'Terms undisclosed'."
+            )
+    word_count = len(re.findall(r"\b\w+\b", newsletter))
+    if expected_radar >= 3 and word_count < 180:
+        format_issues.append(
+            f"Newsletter draft is too thin ({word_count} words); expand Lead Signal to 2-3 substantive paragraphs (~400-550 words total)."
         )
     if state.get("chart_path") and "![" not in newsletter:
         format_issues.append("Newsletter markdown is missing the embedded chart reference.")
@@ -160,9 +179,11 @@ def verifier_critic_node(
             "You are WattStack's combined Fact-Checker & Senior Editor.\n"
             "1. FACT-CHECK: Cross-check EVERY number, MW figure, currency amount, date, entity, and URL "
             "in the draft against RAW_SIGNALS and ENTITY_CONTEXT. Set `fact_check_passed=false` if ANY claim is unsupported.\n"
-            "2. EDITOR SCORE (1-10): Score strictly on punchiness, institutional Bloomberg Energy x Stratechery tone, "
-            "format compliance (3 subject lines, 5 '[US/EU] — What happened → The numbers → Why it matters' bullets, "
-            "chart embed, clickable links), and ZERO AI clichés.\n"
+            "2. EDITOR SCORE (1-10): Score strictly on institutional Bloomberg Energy x Stratechery quality:\n"
+            "   - Lead Signal opens with a hard number/filing (zero warm-up fluff) and delivers 2-3 tight analytical paragraphs (~400-550 words total).\n"
+            "   - Exact heading `## Transatlantic Radar` (never misspelled).\n"
+            "   - Every Radar bullet's middle `→ The numbers →` slot contains concrete digits/metrics or `Terms undisclosed` (never vague filler like 'Impacts data centers').\n"
+            "   - Exact format compliance (3 subject lines, 5 Radar bullets, chart embed, clickable source links) and ZERO banned clichés or passive AI filler.\n"
             "3. If `fact_check_passed=false` or `editor_score < 9`, provide exact, actionable `revision_notes`.\n\n"
             f"DETERMINISTIC_AUDIT:\n{json.dumps(audit, indent=2)}\n\n"
             f"SUBJECT_LINES:\n{json.dumps(state.get('subject_lines'), indent=2)}\n\n"

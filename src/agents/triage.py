@@ -191,11 +191,16 @@ def triage_node(
         ]
         prompt = (
             "Triage each raw signal for WattStack (Transatlantic AI Data Center Power, Grid Queues, BESS).\n"
-            "For every item:\n"
-            "1. Translate non-English signals (`original_language != 'en'`) into concise institutional English.\n"
-            "2. Mark `is_pr_fluff = true` if it is marketing/award/CSR fluff lacking hard operational or financial data.\n"
-            "3. Extract hard metrics strictly from the text: `mw` (in MW), `capex`, `currency`, `location`, `timeline`, and verbatim `raw_quotes`.\n"
-            "4. Score 1-10 on financial/operational impact for AI Data Center Power.\n\n"
+            "STRICT SCORING RUBRIC:\n"
+            "1. Translate non-English signals (`original_language != 'en'`) into blunt institutional English.\n"
+            "2. Mark `is_pr_fluff = true` if the item is generic corporate PR, a static navigation/overview page "
+            "(e.g. a generic landing page with no dated announcement), or lacks concrete operational/financial news.\n"
+            "3. Extract hard metrics strictly from the text: `mw` (in MW), `capex`, `currency`, `location`, "
+            "`timeline`, and verbatim `raw_quotes`. Leave null if not explicitly stated.\n"
+            "4. Score 1-10 on financial/operational impact for AI Data Center Power:\n"
+            "   - 8-10: MUST contain explicit hard numbers (MW/GW, CapEx/currency, tariff rate, or concrete filing date/docket).\n"
+            "   - 5-7: Concrete dated regulatory/grid action with partial quantitative detail.\n"
+            "   - 1-4: Static overview pages, vague announcements with zero numbers, or low-impact admin notices.\n\n"
             f"RAW_SIGNALS:\n{json.dumps(prompt_payload, indent=2)}"
         )
         batch = call_gemini_structured(
