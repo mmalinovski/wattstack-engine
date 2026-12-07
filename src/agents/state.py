@@ -202,7 +202,7 @@ def call_gemini_structured(
 
     client = _get_cached_genai_client(cfg.gemini_api_key.get_secret_value())
     candidate_models = list(
-        dict.fromkeys([model, "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-3.5-flash-lite"])
+        dict.fromkeys([model, "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"])
     )
     last_err: Exception | None = None
 
@@ -242,10 +242,10 @@ def call_gemini_structured(
                     # Gracefully fall back if a candidate model rejects ThinkingConfig
                     use_thinking = False
                     continue
-                if exc.code in (404, 429):
-                    # 404 = unavailable model; 429 = quota exhausted -> immediately try next model bucket
+                if exc.code in (404, 429, 504):
+                    # 404 = unavailable; 429 = quota exhausted; 504 = slow model timeout -> immediately try next model
                     break
-                if exc.code in (500, 502, 503, 504):
+                if exc.code in (500, 502, 503):
                     time.sleep(2.5 * (attempt + 1))
                     continue
                 raise
