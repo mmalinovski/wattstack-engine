@@ -45,6 +45,7 @@ def _load_recent_raw_signals(
     *,
     lookback_hours: int = 72,
     limit: int = 40,
+    include_used: bool = False,
 ) -> list[dict[str, Any]]:
     sb = get_supabase_client(settings)
     cutoff = (datetime.now(UTC) - timedelta(hours=lookback_hours)).isoformat()
@@ -57,6 +58,8 @@ def _load_recent_raw_signals(
         .execute()
     )
     rows = list(resp.data or [])
+    if include_used:
+        return rows
     used_ids = list_used_signal_ids(client=sb, settings=settings)
     fresh = [r for r in rows if str(r.get("id", "")) not in used_ids]
     if fresh:
@@ -70,6 +73,7 @@ async def execute_pipeline(
     mode: str,
     dry_run: bool = False,
     test_mode: bool = False,
+    include_used: bool = False,
     region: str | None = None,
     max_items: int = 10,
     settings: Settings | None = None,
@@ -112,7 +116,7 @@ async def execute_pipeline(
             raw_signals, mock_entities = build_mock_test_fixtures()
             use_mock_llm = test_mode or not cfg.has_gemini
         else:
-            raw_signals = _load_recent_raw_signals(cfg)
+            raw_signals = _load_recent_raw_signals(cfg, include_used=include_used)
             mock_entities = None
             use_mock_llm = not cfg.has_gemini
 
@@ -130,6 +134,13 @@ async def execute_pipeline(
             max_revisions=3,
             settings=cfg,
         )
+
+        if final_state.get("final_status") == "aborted" or not final_state.get("newsletter_markdown"):
+            logger.warning(
+                "Editorial pipeline aborted (no high-impact signals survived triage); skipping publish/save."
+            )
+            summary["editorial"] = {"status": "aborted_no_qualifying_signals"}
+            return summary
 
         subject_lines = final_state.get("subject_lines") or ["WattStack Grid Briefing"]
         primary_subject = subject_lines[0]
@@ -247,6 +258,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Use realistic mock signals and offline LLM mode for fast local verification.",
     )
     parser.add_argument(
+        "--include-used",
+        action="store_true",
+        help="Include previously used raw_signals when regenerating an issue from the latest window.",
+    )
+    parser.add_argument(
         "--region",
         choices=["US", "EU"],
         default=None,
@@ -273,6 +289,7 @@ def main(argv: list[str] | None = None) -> int:
             mode=args.mode,
             dry_run=args.dry_run,
             test_mode=args.test,
+            include_used=args.include_used,
             region=args.region,
             max_items=args.max_items,
             settings=settings,
