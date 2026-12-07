@@ -44,7 +44,7 @@ VOICE & NARRATIVE CRAFT (Stratechery meets SemiAnalysis & Bloomberg Energy):
 - Write a STORY with a sharp point of view — NEVER a dry press-release summary or consulting slide.
 - Every issue must frame ONE clear paradox, tension, or fight (e.g., record capex vs. physical copper/substation scarcity; software-speed AI demand colliding with decade-long grid physics).
 - Connect the dots: weave the Lead Signal together with 1-2 other verified filings from this cycle so the reader sees the *pattern*, not isolated headlines.
-- Sentence rhythm matters: alternate crisp 6-10 word punchy sentences with dense, data-backed lines. Address the reader like a sharp peer ("Here is the catch:", "Put those two filings side by side:", "The winners here are obvious:").
+- Sentence rhythm matters: alternate crisp 6-10 word punchy sentences with dense, data-backed lines. Address the reader directly like a sharp peer, using fresh phrasing every issue (never fall back on stock newsletter catchphrases).
 - Call out winners and losers bluntly (hyperscalers, BESS developers, TSOs, utilities, equipment OEMs).
 - Zero corporate-report filler ("continues to scale its balance sheet", "addressing severe bottlenecks", "align their project pipelines", "mega-projects", "marks a major step").
 - Always spell the roundup heading literally: `## Transatlantic Radar`.
