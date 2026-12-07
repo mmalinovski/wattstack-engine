@@ -185,6 +185,7 @@ def test_ops_dashboard_renders_panels_and_approve_push(tmp_path: Path) -> None:
         "chart_path": str(png_file),
         "social_posts_json": {
             "subject_lines": ["Option 1", "Option 2", "Option 3"],
+            "preview_text": "Plus: Northern Virginia 1,450 MW load & Frankfurt 380 kV substation.",
             "linkedin_post": "PJM cleared 1,800 MW co-location tariff.",
             "x_thread": ["1/ PJM 1,800 MW.", "2/ Primary filing link."],
         },
@@ -217,6 +218,7 @@ def test_ops_dashboard_renders_panels_and_approve_push(tmp_path: Path) -> None:
     home = client.get("/")
     assert home.status_code == 200
     assert "Copy for Beehiiv" in home.text
+    assert "Copy Preview Text" in home.text
     assert "Approve &amp; Push to Beehiiv" in home.text
     assert "Download / Open Chart PNG" in home.text
     assert "Copy LinkedIn Post" in home.text

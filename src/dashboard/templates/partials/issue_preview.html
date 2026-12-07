@@ -112,8 +112,24 @@
       </div>
     {% endif %}
 
-    {% if social_kit.subject_lines or social_kit.linkedin_post or social_kit.x_thread %}
+    {% if social_kit.preview_text or social_kit.subject_lines or social_kit.linkedin_post or social_kit.x_thread %}
     <div class="social-kit">
+      {% if social_kit.preview_text %}
+      <div class="kit-card">
+        <div class="kit-card-head">
+          <span class="kit-card-title">Beehiiv Email Preview Text</span>
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            onclick="copyPlainFromId('kit-preview-text', this)"
+          >
+            Copy Preview Text
+          </button>
+        </div>
+        <div id="kit-preview-text" class="kit-pre">{{ social_kit.preview_text }}</div>
+      </div>
+      {% endif %}
+
       {% if social_kit.subject_lines %}
       <div class="kit-card">
         <div class="kit-card-head">

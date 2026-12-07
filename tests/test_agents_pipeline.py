@@ -142,6 +142,7 @@ def test_compiled_graph_loops_up_to_3_revisions_and_clean_draft_passes(monkeypat
     assert result["editor_score"] >= 9.0
     assert result["brand_bible_violations"] == []
     assert len(result["subject_lines"]) == 3
+    assert result["preview_text"]
     assert len(result["radar_events"]) == 5
     assert "![Transatlantic AI Power" in result["newsletter_markdown"]
 

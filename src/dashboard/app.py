@@ -232,15 +232,23 @@ def _build_beehiiv_clipboard_html(issue: dict[str, Any] | None, cfg: Settings) -
 
 def _extract_social_kit(issue: dict[str, Any] | None) -> dict[str, Any]:
     if not issue:
-        return {"subject_lines": [], "linkedin_post": "", "x_thread": [], "x_thread_text": ""}
+        return {
+            "subject_lines": [],
+            "preview_text": "",
+            "linkedin_post": "",
+            "x_thread": [],
+            "x_thread_text": "",
+        }
     social = issue.get("social_posts_json") or {}
     if not isinstance(social, dict):
         social = {}
     subjects = [str(s) for s in (social.get("subject_lines") or []) if s]
+    preview_text = str(social.get("preview_text") or "").strip()
     linkedin = str(social.get("linkedin_post") or "").strip()
     x_list = [str(t).strip() for t in (social.get("x_thread") or []) if str(t).strip()]
     return {
         "subject_lines": subjects,
+        "preview_text": preview_text,
         "linkedin_post": linkedin,
         "x_thread": x_list,
         "x_thread_text": "\n\n".join(x_list),

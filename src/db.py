@@ -216,6 +216,56 @@ def insert_scored_event(
     return rows[0] if rows else None
 
 
+def mark_scored_events_used(
+    raw_signal_ids: Sequence[str],
+    *,
+    client: Any | None = None,
+    settings: Settings | None = None,
+) -> int:
+    """Mark featured `scored_events` rows as `used` so subsequent issues never repeat them."""
+    ids = [str(rid).strip() for rid in raw_signal_ids if str(rid).strip()]
+    if not ids:
+        return 0
+    try:
+        sb = client or get_supabase_client(settings)
+        resp = (
+            sb.table("scored_events")
+            .update({"status": "used"})
+            .in_("raw_signal_id", ids)
+            .execute()
+        )
+        return len(resp.data or [])
+    except Exception as exc:
+        logger.warning("Failed to mark scored_events as used: %s", exc)
+        return 0
+
+
+def list_used_signal_ids(
+    *,
+    limit: int = 200,
+    client: Any | None = None,
+    settings: Settings | None = None,
+) -> set[str]:
+    """Return `raw_signal_id` values already used in previously generated issues."""
+    try:
+        sb = client or get_supabase_client(settings)
+        resp = (
+            sb.table("scored_events")
+            .select("raw_signal_id")
+            .eq("status", "used")
+            .limit(limit)
+            .execute()
+        )
+        return {
+            str(row["raw_signal_id"])
+            for row in (resp.data or [])
+            if row.get("raw_signal_id")
+        }
+    except Exception as exc:
+        logger.warning("Failed to list used raw_signal_ids: %s", exc)
+        return set()
+
+
 def upsert_entity(
     *,
     name: str,

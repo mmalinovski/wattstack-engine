@@ -27,7 +27,12 @@ from rich.console import Console  # noqa: E402
 
 from src.agents.graph import build_mock_test_fixtures, run_editorial_graph  # noqa: E402
 from src.config import Settings, get_settings  # noqa: E402
-from src.db import get_supabase_client, save_published_issue  # noqa: E402
+from src.db import (  # noqa: E402
+    get_supabase_client,
+    list_used_signal_ids,
+    mark_scored_events_used,
+    save_published_issue,
+)
 from src.publishers.beehiiv import upload_chart_to_storage  # noqa: E402
 from src.publishers.notify import dispatch_or_notify  # noqa: E402
 from src.scouts.runner import render_summary_table, run_scouts  # noqa: E402
@@ -51,7 +56,13 @@ def _load_recent_raw_signals(
         .limit(limit)
         .execute()
     )
-    return list(resp.data or [])
+    rows = list(resp.data or [])
+    used_ids = list_used_signal_ids(client=sb, settings=settings)
+    fresh = [r for r in rows if str(r.get("id", "")) not in used_ids]
+    if fresh:
+        return fresh
+    logger.info("All recent signals were previously used; falling back to latest window.")
+    return rows
 
 
 async def execute_pipeline(
@@ -122,6 +133,7 @@ async def execute_pipeline(
 
         subject_lines = final_state.get("subject_lines") or ["WattStack Grid Briefing"]
         primary_subject = subject_lines[0]
+        preview_text = str(final_state.get("preview_text") or "")
         newsletter_md = final_state.get("newsletter_markdown", "")
         linkedin_post = final_state.get("linkedin_post", "")
         x_thread = final_state.get("x_thread", [])
@@ -174,6 +186,7 @@ async def execute_pipeline(
                     chart_path=persisted_chart_ref,
                     social_posts_json={
                         "subject_lines": subject_lines,
+                        "preview_text": preview_text,
                         "linkedin_post": linkedin_post,
                         "x_thread": x_thread,
                         "social_schedule": dispatch_result.get("social"),
@@ -183,6 +196,18 @@ async def execute_pipeline(
                     beehiiv_post_id=beehiiv_id,
                     settings=cfg,
                 )
+
+                # Mark featured Lead Signal + Radar stories as 'used' so next issue stays fresh
+                featured_events = [
+                    *( [final_state["lead_signal"]] if final_state.get("lead_signal") else [] ),
+                    *(final_state.get("radar_events") or []),
+                ]
+                used_signal_ids = [
+                    str(ev["raw_signal_id"])
+                    for ev in featured_events
+                    if ev.get("raw_signal_id")
+                ]
+                mark_scored_events_used(used_signal_ids, settings=cfg)
 
         summary["editorial"] = {
             "subject_line": primary_subject,

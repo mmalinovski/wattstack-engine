@@ -72,6 +72,15 @@ def _build_offline_writer_package(state: EditorialState) -> WriterPackage:
         f"{lead_capex or lead_mw}: Who actually gets firm grid capacity by {lead_timeline}",
     ]
 
+    radar_locs = [
+        str((ev.get("metrics_json") or {}).get("location") or ev.get("region", ""))
+        for ev in radar[:2]
+    ]
+    preview_text = (
+        f"Plus: {', '.join(loc for loc in radar_locs if loc)} grid & BESS filings, "
+        f"{lead_capex or lead_mw or 'verified capacity'} terms, and transatlantic queue signals."
+    )[:140]
+
     radar_lines: list[str] = []
     for ev in radar:
         region = ev.get("region", "US")
@@ -152,6 +161,7 @@ def _build_offline_writer_package(state: EditorialState) -> WriterPackage:
 
     return WriterPackage(
         subject_lines=subject_lines,
+        preview_text=preview_text,
         newsletter_markdown=newsletter_md,
         linkedin_post=linkedin_post,
         x_thread=x_thread,
@@ -184,14 +194,15 @@ def writer_node(
             "RADAR_EVENTS, and ENTITY_CONTEXT.\n\n"
             "STRICT DELIVERABLES:\n"
             "1. `subject_lines`: Exactly 3 high-CTR, numbers-first subject lines.\n"
-            "2. `newsletter_markdown`: ~500 words in Markdown containing:\n"
+            "2. `preview_text`: 1 crisp 80-130 character Beehiiv email preview teaser (numbers-first, zero AI clichés).\n"
+            "3. `newsletter_markdown`: ~500 words in Markdown containing:\n"
             "   - Lead Signal section (blunt institutional thesis + verified figures + clickable source link)\n"
             f"   - Embedded chart reference using exact path: `![Chart Title]({state.get('chart_path', '')})`\n"
             "   - `## Transatlantic Radar` with exactly 5 bullets strictly formatted as:\n"
             "     `- **[US]** — What happened → The numbers → Why it matters ([Source](raw_url))`\n"
             "     `- **[EU]** — What happened → The numbers → Why it matters ([Source](raw_url))`\n"
-            "3. `linkedin_post`: 1 sharp LinkedIn post built to accompany the 1200x675 PNG chart.\n"
-            "4. `x_thread`: 3-4 concise tweets forming 1 X thread with primary source link.\n\n"
+            "4. `linkedin_post`: 1 sharp LinkedIn post built to accompany the 1200x675 PNG chart.\n"
+            "5. `x_thread`: 3-4 concise tweets forming 1 X thread with primary source link.\n\n"
             f"LEAD_SIGNAL:\n{json.dumps(state.get('lead_signal'), indent=2, default=str)}\n\n"
             f"RADAR_EVENTS:\n{json.dumps(state.get('radar_events'), indent=2, default=str)}\n\n"
             f"ENTITY_CONTEXT:\n{json.dumps(state.get('entity_context'), indent=2, default=str)}\n\n"
@@ -209,6 +220,7 @@ def writer_node(
 
     return {
         "subject_lines": package.subject_lines,
+        "preview_text": package.preview_text,
         "newsletter_markdown": package.newsletter_markdown,
         "linkedin_post": package.linkedin_post,
         "x_thread": package.x_thread,

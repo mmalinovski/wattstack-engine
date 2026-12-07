@@ -83,6 +83,10 @@ class ChartSpecPayload(BaseModel):
 
 class WriterPackage(BaseModel):
     subject_lines: list[str] = Field(min_length=3, max_length=3)
+    preview_text: str = Field(
+        default="",
+        description="Crisp 70-130 character email inbox preview teaser complementing the subject line.",
+    )
     newsletter_markdown: str
     linkedin_post: str
     x_thread: list[str] = Field(min_length=2, max_length=6)
@@ -118,6 +122,7 @@ class EditorialState(TypedDict, total=False):
 
     # Stage 4: Writer
     subject_lines: list[str]
+    preview_text: str
     newsletter_markdown: str
     linkedin_post: str
     x_thread: list[str]

@@ -2,8 +2,10 @@ name: WattStack Pipeline Cron
 
 on:
   schedule:
-    # Mon, Wed, Fri at 11:00 UTC (06:00 AM EST — 2h before 8:00 AM EST publish slot)
+    # Mon, Wed, Fri at 11:00 UTC (06:00 AM EST): full scout -> editorial -> chart -> publish/notify
     - cron: "0 11 * * 1,3,5"
+    # Tue, Thu at 11:00 UTC (06:00 AM EST): scout-only ingestion so fast RSS items are never missed
+    - cron: "0 11 * * 2,4"
   workflow_dispatch:
     inputs:
       mode:
@@ -31,6 +33,17 @@ jobs:
     timeout-minutes: 20
 
     steps:
+      - name: Determine pipeline mode
+        id: resolve_mode
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "mode=${{ inputs.mode }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "0 11 * * 2,4" ]; then
+            echo "mode=scout" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -43,7 +56,7 @@ jobs:
         run: uv sync --no-dev
 
       - name: Install Playwright Chromium
-        if: ${{ inputs.mode != 'scout' }}
+        if: ${{ steps.resolve_mode.outputs.mode != 'scout' }}
         run: uv run playwright install --with-deps chromium
 
       - name: Run WattStack pipeline
@@ -72,7 +85,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: |
-          MODE="${{ inputs.mode || 'full' }}"
+          MODE="${{ steps.resolve_mode.outputs.mode }}"
           EXTRA_FLAGS=""
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             EXTRA_FLAGS="--dry-run"
