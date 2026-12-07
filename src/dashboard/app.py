@@ -263,9 +263,14 @@ def _issue_template_context(
     cfg: Settings,
     push_feedback: dict[str, str] | None = None,
 ) -> dict[str, Any]:
+    preview_md = (
+        append_sponsor_footer(str(issue.get("markdown_body") or ""), settings=cfg)
+        if issue
+        else ""
+    )
     return {
         "issue": issue,
-        "issue_html": _render_newsletter_preview_html(issue.get("markdown_body")) if issue else "",
+        "issue_html": _render_newsletter_preview_html(preview_md) if preview_md else "",
         "beehiiv_clipboard_html": _build_beehiiv_clipboard_html(issue, cfg),
         "chart_img_url": _chart_url_for_template(issue.get("chart_path")) if issue else None,
         "social_kit": _extract_social_kit(issue),
