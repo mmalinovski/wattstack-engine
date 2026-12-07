@@ -177,7 +177,7 @@ def _get_cached_genai_client(api_key: str) -> Any:
 
         client = genai.Client(
             api_key=api_key,
-            http_options={"api_version": "v1beta", "timeout": 60_000},
+            http_options={"api_version": "v1beta", "timeout": 90_000},
         )
         _GENAI_CLIENT_CACHE[api_key] = client
     return client
@@ -245,7 +245,7 @@ def call_gemini_structured(
                 if exc.code in (404, 429):
                     # 404 = unavailable model; 429 = quota exhausted -> immediately try next model bucket
                     break
-                if exc.code in (500, 503):
+                if exc.code in (500, 502, 503, 504):
                     time.sleep(2.5 * (attempt + 1))
                     continue
                 raise
