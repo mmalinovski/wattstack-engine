@@ -178,7 +178,7 @@ def triage_node(
         batch = TriageBatchResponse(events=[_mock_triage_signal(s) for s in raw_signals])
     else:
         all_triaged: list[TriagedSignalResult] = []
-        chunk_size = 15
+        chunk_size = 25
         for start in range(0, len(raw_signals), chunk_size):
             chunk = raw_signals[start : start + chunk_size]
             prompt_payload = [

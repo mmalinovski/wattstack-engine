@@ -177,7 +177,7 @@ def _get_cached_genai_client(api_key: str) -> Any:
 
         client = genai.Client(
             api_key=api_key,
-            http_options={"api_version": "v1beta"},
+            http_options={"api_version": "v1beta", "timeout": 60_000},
         )
         _GENAI_CLIENT_CACHE[api_key] = client
     return client
@@ -193,7 +193,7 @@ def call_gemini_structured(
     thinking_budget: int | None = None,
     settings: Settings | None = None,
 ) -> T:
-    """Invoke `google-genai` with cached HTTP client, strict Pydantic JSON schema, and 503/404 fallback."""
+    """Invoke `google-genai` with cached HTTP client, strict Pydantic JSON schema, and 503/429/404 fallback."""
     cfg = settings or get_settings()
     if not cfg.has_gemini:
         raise RuntimeError("GEMINI_API_KEY is not configured in `.env`.")
@@ -202,13 +202,13 @@ def call_gemini_structured(
 
     client = _get_cached_genai_client(cfg.gemini_api_key.get_secret_value())
     candidate_models = list(
-        dict.fromkeys([model, "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"])
+        dict.fromkeys([model, "gemini-3.5-flash", "gemini-3.5-flash-lite"])
     )
     last_err: Exception | None = None
 
     for candidate in candidate_models:
         use_thinking = thinking_budget is not None
-        for attempt in range(2):
+        for attempt in range(3):
             started = time.perf_counter()
             config_kwargs: dict[str, Any] = {
                 "system_instruction": system_instruction,
@@ -242,11 +242,16 @@ def call_gemini_structured(
                     # Gracefully fall back if a candidate model rejects ThinkingConfig
                     use_thinking = False
                     continue
-                if exc.code == 404:
+                if exc.code in (404, 429):
+                    # 404 = unavailable model; 429 = quota exhausted -> immediately try next model bucket
                     break
-                if exc.code in (429, 500, 503):
-                    time.sleep(1.5 * (attempt + 1))
+                if exc.code in (500, 503):
+                    time.sleep(2.5 * (attempt + 1))
                     continue
                 raise
+            except TimeoutError as exc:
+                last_err = exc
+                logger.warning("Gemini '%s' timed out; switching fallback model.", candidate)
+                break
 
     raise last_err or RuntimeError("All Gemini model attempts failed.")
