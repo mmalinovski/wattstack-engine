@@ -202,7 +202,7 @@ def call_gemini_structured(
 
     client = _get_cached_genai_client(cfg.gemini_api_key.get_secret_value())
     candidate_models = list(
-        dict.fromkeys([model, "gemini-3.5-flash", "gemini-3.5-flash-lite"])
+        dict.fromkeys([model, "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-3.5-flash-lite"])
     )
     last_err: Exception | None = None
 
