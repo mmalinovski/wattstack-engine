@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
@@ -12,6 +11,7 @@ from src.agents.state import (
     ChartSpecPayload,
     EditorialState,
     call_gemini_structured,
+    compact_json,
 )
 from src.config import Settings, get_settings
 from src.db import get_supabase_client
@@ -283,6 +283,16 @@ def researcher_node(
     if use_mock:
         chart_spec = _build_deterministic_chart_dataset(lead, radar)
     else:
+        def _slim_event(ev: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "raw_signal_id": ev.get("raw_signal_id"),
+                "region": ev.get("region"),
+                "source_name": ev.get("source_name"),
+                "title": ev.get("title"),
+                "english_summary": ev.get("english_summary"),
+                "metrics_json": ev.get("metrics_json"),
+            }
+
         prompt = (
             "Prepare a publication-grade horizontal bar Chart.js JSON dataset (`chart_type: 'horizontalBar'`) "
             "visualizing the single cleanest quantitative comparison across LEAD_SIGNAL and RADAR_EVENTS. "
@@ -294,10 +304,12 @@ def researcher_node(
             "2. COMPACT NUMBERS ONLY: Never output raw 9-11 digit numbers like `14800000000`! Always scale billions to compact decimals "
             "(e.g. `14.8` with `value_suffix: 'B'` and `x_axis_label: 'Capex / Value (Billions)'`), or MW as clean numbers (e.g. `1800` with `value_suffix: ' MW'`).\n"
             "3. CRISP LABELS: Keep every bar label <= 24 characters (e.g. 'PJM (VA/PA)', 'TenneT — Frankfurt'). Never use 'Value' as an axis label.\n"
-            "4. INCLUDE 3-6 BARS whenever at least 3 single-unit figures exist.\n\n"
-            f"LEAD_SIGNAL:\n{json.dumps(lead, indent=2, default=str)}\n\n"
-            f"RADAR_EVENTS:\n{json.dumps(radar, indent=2, default=str)}\n\n"
-            f"ENTITY_HISTORY:\n{json.dumps(entity_context, indent=2, default=str)}"
+            "4. PRIMARY SOURCE ATTRIBUTION ONLY: In `source_attribution`, list ONLY primary agencies/TSOs/filings "
+            "(e.g. 'FERC, SEC EDGAR, ERCOT, TenneT, RTE') — never write 'WattStack Research'.\n"
+            "5. INCLUDE 3-6 BARS whenever at least 3 single-unit figures exist.\n\n"
+            f"LEAD_SIGNAL:{compact_json(_slim_event(lead))}\n"
+            f"RADAR_EVENTS:{compact_json([_slim_event(ev) for ev in radar])}\n"
+            f"ENTITY_HISTORY:{compact_json(entity_context)}"
         )
         chart_spec = call_gemini_structured(
             model=cfg.gemini_pro_model,
@@ -305,6 +317,7 @@ def researcher_node(
             response_schema=ChartSpecPayload,
             system_instruction=BRAND_BIBLE_PROMPT,
             temperature=0.1,
+            thinking_budget=512,
             settings=cfg,
         )
         if not _is_chart_spec_sane(chart_spec):

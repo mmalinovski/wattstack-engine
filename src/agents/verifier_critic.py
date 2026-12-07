@@ -12,6 +12,7 @@ from src.agents.state import (
     EditorialState,
     VerifierCriticResult,
     call_gemini_structured,
+    compact_json,
     find_cliche_violations,
 )
 from src.config import Settings, get_settings
@@ -155,7 +156,17 @@ def verifier_critic_node(
     audit = deterministic_fact_and_format_audit(state)
     use_mock = bool(state.get("use_mock_llm") or not cfg.has_gemini)
 
-    if use_mock:
+    has_deterministic_failure = bool(
+        (not audit["fact_check_passed"]) or audit["cliche_violations"] or audit["format_issues"]
+    )
+    current_revisions = int(state.get("revision_count", 0))
+    max_revisions = int(state.get("max_revisions", 3))
+
+    if use_mock or (has_deterministic_failure and current_revisions + 1 < max_revisions):
+        if not use_mock and has_deterministic_failure:
+            logger.info(
+                "Deterministic QA caught violations before LLM verifier; fast-routing directly back to writer."
+            )
         score = 9.5
         if audit["cliche_violations"]:
             score -= 2.5 * len(audit["cliche_violations"])
@@ -175,6 +186,26 @@ def verifier_critic_node(
             ),
         )
     else:
+        featured_ids = {
+            str(ev.get("raw_signal_id"))
+            for ev in [
+                *([state["lead_signal"]] if state.get("lead_signal") else []),
+                *(state.get("radar_events") or []),
+            ]
+            if ev.get("raw_signal_id")
+        }
+        scoped_signals = [
+            {
+                "id": str(s.get("id", "")),
+                "source_name": s.get("source_name"),
+                "region": s.get("region"),
+                "raw_url": s.get("raw_url"),
+                "title": s.get("title"),
+                "raw_text": str(s.get("raw_text") or "")[:2000],
+            }
+            for s in state.get("raw_signals", [])
+            if not featured_ids or str(s.get("id", "")) in featured_ids
+        ]
         prompt = (
             "You are WattStack's combined Fact-Checker & Senior Editor.\n"
             "1. FACT-CHECK: Cross-check EVERY number, MW figure, currency amount, date, entity, and URL "
@@ -183,15 +214,16 @@ def verifier_critic_node(
             "   - Lead Signal opens with a hard number/filing (zero warm-up fluff) and delivers 2-3 tight analytical paragraphs (~400-550 words total).\n"
             "   - Exact heading `## Transatlantic Radar` (never misspelled).\n"
             "   - Every Radar bullet's middle `→ The numbers →` slot contains concrete digits/metrics or `Terms undisclosed` (never vague filler like 'Impacts data centers').\n"
+            "   - Subject lines offer 3 distinct angles (<= 68 chars); LinkedIn post has a sharp above-the-fold hook; X thread tweet #1 has NO external link.\n"
             "   - Exact format compliance (3 subject lines, 5 Radar bullets, chart embed, clickable source links) and ZERO banned clichés or passive AI filler.\n"
             "3. If `fact_check_passed=false` or `editor_score < 9`, provide exact, actionable `revision_notes`.\n\n"
-            f"DETERMINISTIC_AUDIT:\n{json.dumps(audit, indent=2)}\n\n"
-            f"SUBJECT_LINES:\n{json.dumps(state.get('subject_lines'), indent=2)}\n\n"
+            f"DETERMINISTIC_AUDIT:{compact_json(audit)}\n"
+            f"SUBJECT_LINES:{compact_json(state.get('subject_lines'))}\n"
             f"NEWSLETTER_MARKDOWN:\n{state.get('newsletter_markdown', '')}\n\n"
             f"LINKEDIN_POST:\n{state.get('linkedin_post', '')}\n\n"
-            f"X_THREAD:\n{json.dumps(state.get('x_thread'), indent=2)}\n\n"
-            f"RAW_SIGNALS:\n{json.dumps(state.get('raw_signals'), indent=2, default=str)}\n\n"
-            f"ENTITY_CONTEXT:\n{json.dumps(state.get('entity_context'), indent=2, default=str)}"
+            f"X_THREAD:{compact_json(state.get('x_thread'))}\n"
+            f"RAW_SIGNALS:{compact_json(scoped_signals)}\n"
+            f"ENTITY_CONTEXT:{compact_json(state.get('entity_context') or [])}"
         )
         llm_verdict = call_gemini_structured(
             model=cfg.gemini_pro_model,
@@ -199,6 +231,7 @@ def verifier_critic_node(
             response_schema=VerifierCriticResult,
             system_instruction=BRAND_BIBLE_PROMPT,
             temperature=0.0,
+            thinking_budget=512,
             settings=cfg,
         )
 
@@ -212,8 +245,6 @@ def verifier_critic_node(
         editor_score = min(editor_score, 8.0)
 
     needs_revision = (not fact_passed) or (editor_score < 9.0)
-    current_revisions = int(state.get("revision_count", 0))
-    max_revisions = int(state.get("max_revisions", 3))
 
     revision_parts: list[str] = []
     if all_unsupported:

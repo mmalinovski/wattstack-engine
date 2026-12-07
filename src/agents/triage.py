@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 from typing import Any
@@ -13,6 +12,7 @@ from src.agents.state import (
     TriageBatchResponse,
     TriagedSignalResult,
     call_gemini_structured,
+    compact_json,
 )
 from src.config import Settings, get_settings
 from src.db import insert_scored_event
@@ -177,43 +177,56 @@ def triage_node(
     if use_mock:
         batch = TriageBatchResponse(events=[_mock_triage_signal(s) for s in raw_signals])
     else:
-        prompt_payload = [
-            {
-                "raw_signal_id": str(s["id"]),
-                "source_name": s.get("source_name"),
-                "region": s.get("region"),
-                "original_language": s.get("original_language", "en"),
-                "raw_url": s.get("raw_url"),
-                "title": s.get("title"),
-                "raw_text": s.get("raw_text"),
-            }
-            for s in raw_signals
-        ]
-        prompt = (
-            "Triage each raw signal for WattStack (Transatlantic AI Data Center Power, Grid Queues, BESS).\n"
-            "STRICT SCORING RUBRIC:\n"
-            "1. Translate non-English signals (`original_language != 'en'`) into blunt institutional English.\n"
-            "2. Mark `is_pr_fluff = true` if the item is generic corporate PR, a static navigation/overview page "
-            "(e.g. a generic landing page with no dated announcement), or lacks concrete operational/financial news.\n"
-            "3. Extract hard metrics strictly from the text: `mw` (in MW), `capex`, `currency`, `location`, "
-            "`timeline`, and verbatim `raw_quotes`. Leave null if not explicitly stated.\n"
-            "4. Score 1-10 on financial/operational impact for AI Data Center Power:\n"
-            "   - 8-10: MUST contain explicit hard numbers (MW/GW, CapEx/currency, tariff rate, or concrete filing date/docket).\n"
-            "   - 5-7: Concrete dated regulatory/grid action with partial quantitative detail.\n"
-            "   - 1-4: Static overview pages, vague announcements with zero numbers, or low-impact admin notices.\n\n"
-            f"RAW_SIGNALS:\n{json.dumps(prompt_payload, indent=2)}"
-        )
-        batch = call_gemini_structured(
-            model=cfg.gemini_flash_model,
-            prompt=prompt,
-            response_schema=TriageBatchResponse,
-            system_instruction=(
-                "You are an institutional energy-markets triage analyst. Never hallucinate numbers. "
-                "Output strict JSON matching the schema."
-            ),
-            temperature=0.0,
-            settings=cfg,
-        )
+        all_triaged: list[TriagedSignalResult] = []
+        chunk_size = 15
+        for start in range(0, len(raw_signals), chunk_size):
+            chunk = raw_signals[start : start + chunk_size]
+            prompt_payload = [
+                {
+                    "raw_signal_id": str(s["id"]),
+                    "source_name": s.get("source_name"),
+                    "region": s.get("region"),
+                    "original_language": s.get("original_language", "en"),
+                    "raw_url": s.get("raw_url"),
+                    "title": str(s.get("title") or "")[:240],
+                    "raw_text": str(s.get("raw_text") or "")[:2000],
+                }
+                for s in chunk
+            ]
+            prompt = (
+                "Triage each raw signal for WattStack (Transatlantic AI Data Center Power, Grid Queues, BESS).\n"
+                "STRICT RULES:\n"
+                "1. `english_summary`: Write 1-2 crisp, numbers-first institutional sentences (Entity + Action + Hard Metric). "
+                "Translate non-English (`original_language != 'en'`) cleanly into blunt English.\n"
+                "2. `is_pr_fluff = true` if the item is generic corporate PR, a static navigation/overview page "
+                "(e.g. a generic landing page with no dated announcement), or lacks concrete operational/financial news.\n"
+                "3. Extract hard metrics strictly from the text (NEVER invent):\n"
+                "   - `mw`: convert GW to MW (e.g. 1.8 GW -> 1800).\n"
+                "   - `capex`: raw base numeric amount (e.g. €14.8B -> 14800000000, $640M -> 640000000).\n"
+                "   - `currency`: ISO 3-letter code (`USD`, `EUR`, `GBP`).\n"
+                "   - `location`: concise grid zone/region (e.g. `PJM (VA/PA)`, `Frankfurt (DE)`, `ERCOT West Texas`).\n"
+                "   - `timeline`: delivery year, effective date, or docket ID if stated.\n"
+                "   - `raw_quotes`: 1-2 short verbatim snippets supporting the extracted numbers.\n"
+                "4. `impact_score` (1-10) for AI Data Center Power:\n"
+                "   - 8-10: MUST contain explicit hard numbers (MW/GW, CapEx/currency, tariff rate, or concrete filing date/docket).\n"
+                "   - 5-7: Concrete dated regulatory/grid action with partial quantitative detail.\n"
+                "   - 1-4: Static overview pages, vague announcements with zero numbers, or low-impact admin notices.\n\n"
+                f"RAW_SIGNALS:{compact_json(prompt_payload)}"
+            )
+            chunk_resp = call_gemini_structured(
+                model=cfg.gemini_flash_model,
+                prompt=prompt,
+                response_schema=TriageBatchResponse,
+                system_instruction=(
+                    "You are an institutional energy-markets triage analyst. Never hallucinate numbers. "
+                    "Output strict JSON matching the schema."
+                ),
+                temperature=0.0,
+                thinking_budget=512,
+                settings=cfg,
+            )
+            all_triaged.extend(chunk_resp.events)
+        batch = TriageBatchResponse(events=all_triaged)
 
     signal_by_id = {str(s["id"]): s for s in raw_signals}
     scored_events: list[dict[str, Any]] = []

@@ -115,9 +115,34 @@ class GeminiEmbedder:
             raise ValueError("Gemini embed_content returned no embeddings.")
         return list(embeddings[0].values)
 
+    def _embed_batch_sync(self, texts: list[str]) -> list[list[float]]:
+        from google.genai import types
+
+        if not texts:
+            return []
+        client = self._get_client()
+        truncated = [t[:8000] for t in texts]
+        response = client.models.embed_content(
+            model=self.settings.gemini_embedding_model,
+            contents=truncated,
+            config=types.EmbedContentConfig(
+                output_dimensionality=self.settings.embedding_dimensions or EMBEDDING_DIM
+            ),
+        )
+        embeddings = getattr(response, "embeddings", None) or []
+        if len(embeddings) != len(texts):
+            raise ValueError(
+                f"Gemini batch embed_content returned {len(embeddings)} embeddings for {len(texts)} inputs."
+            )
+        return [list(item.values) for item in embeddings]
+
     async def embed(self, text: str) -> list[float]:
         """Generate a 768-d embedding without blocking the asyncio event loop."""
         return await asyncio.to_thread(self._embed_sync, text)
+
+    async def embed_batch(self, texts: list[str]) -> list[list[float]]:
+        """Batch-embed multiple texts in a single Gemini API request."""
+        return await asyncio.to_thread(self._embed_batch_sync, texts)
 
 
 async def firecrawl_scrape_page(
@@ -289,19 +314,32 @@ class BaseScout(ABC):
             result.sample_signals = signals[:3]
 
             if not dry_run:
-                for sig in signals:
-                    embedding_vec: list[float] | None = None
-                    if emb is not None:
+                embeddings_list: list[list[float] | None] = [None] * len(signals)
+                if emb is not None and signals:
+                    texts = [f"{sig.title}\n\n{sig.raw_text}" for sig in signals]
+                    if hasattr(emb, "embed_batch"):
                         try:
-                            embedding_vec = await emb.embed(f"{sig.title}\n\n{sig.raw_text}")
-                        except Exception as emb_exc:
+                            embeddings_list = list(await emb.embed_batch(texts))
+                        except Exception as batch_exc:
                             logger.warning(
-                                "Embedding generation failed for %s (%s): %s",
+                                "Batch embedding failed for %s (%s); falling back per-item.",
                                 self.source_name,
-                                sig.raw_url,
-                                emb_exc,
+                                batch_exc,
                             )
+                            embeddings_list = [None] * len(signals)
+                    if all(vec is None for vec in embeddings_list):
+                        for idx, text in enumerate(texts):
+                            try:
+                                embeddings_list[idx] = await emb.embed(text)
+                            except Exception as emb_exc:
+                                logger.warning(
+                                    "Embedding generation failed for %s (%s): %s",
+                                    self.source_name,
+                                    signals[idx].raw_url,
+                                    emb_exc,
+                                )
 
+                for sig, embedding_vec in zip(signals, embeddings_list, strict=False):
                     inserted = await asyncio.to_thread(
                         insert_signal,
                         source_name=sig.source_name,

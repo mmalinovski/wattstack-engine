@@ -425,11 +425,23 @@ class ErcotFirecrawlScout(BaseScout):
                         if len(txt) >= 15:
                             candidates.append((txt, href))
 
+                matched: list[tuple[str, str]] = []
                 for title, href in candidates:
                     if href in seen_urls or not _matches_any(title, ERCOT_KEYWORDS):
                         continue
                     seen_urls.add(href)
-                    excerpt = await fetch_article_excerpt(href, client) if len(signals) < 5 else ""
+                    matched.append((title, href))
+
+                budget = max(0, 5 - len(signals))
+                excerpts: list[str] = []
+                if budget > 0 and matched:
+                    excerpts = list(
+                        await asyncio.gather(
+                            *[fetch_article_excerpt(href, client) for _, href in matched[:budget]]
+                        )
+                    )
+                for idx, (title, href) in enumerate(matched):
+                    excerpt = excerpts[idx] if idx < len(excerpts) else ""
                     body = f"{title}\n\n{excerpt}".strip() if excerpt else f"ERCOT update ({page_url}): {title}"
                     signals.append(
                         ScoutSignal(

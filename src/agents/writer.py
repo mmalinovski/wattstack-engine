@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
@@ -11,6 +10,7 @@ from src.agents.state import (
     EditorialState,
     WriterPackage,
     call_gemini_structured,
+    compact_json,
 )
 from src.config import Settings, get_settings
 
@@ -189,12 +189,29 @@ def writer_node(
             if revision_notes
             else ""
         )
+        def _compact_event(ev: dict[str, Any] | None) -> dict[str, Any]:
+            if not ev:
+                return {}
+            return {
+                "raw_signal_id": ev.get("raw_signal_id"),
+                "region": ev.get("region"),
+                "source_name": ev.get("source_name"),
+                "raw_url": ev.get("raw_url"),
+                "title": ev.get("title"),
+                "english_summary": ev.get("english_summary"),
+                "metrics_json": ev.get("metrics_json"),
+                "raw_text": str(ev.get("raw_text") or "")[:1800],
+            }
+
         prompt = (
             "Draft the WattStack B2B intelligence issue using ONLY verified facts from LEAD_SIGNAL, "
             "RADAR_EVENTS, and ENTITY_CONTEXT.\n\n"
             "STRICT DELIVERABLES:\n"
-            "1. `subject_lines`: Exactly 3 high-CTR, numbers-first subject lines (each leading with a hard figure, entity, or bottleneck — <= 72 chars).\n"
-            "2. `preview_text`: 1 crisp 80-130 character Beehiiv email preview teaser (numbers-first, zero AI clichés).\n"
+            "1. `subject_lines`: Exactly 3 DISTINCT high-CTR, numbers-first subject lines (<= 68 chars each so they never clip on mobile):\n"
+            "   - Option 1: Hard capacity/CapEx headline angle\n"
+            "   - Option 2: Regulatory/grid bottleneck mechanism angle\n"
+            "   - Option 3: Operator/investor bottom-line consequence angle\n"
+            "2. `preview_text`: 1 crisp 80-130 character Beehiiv inbox teaser complementing the subject line (numbers-first, zero AI clichés).\n"
             "3. `newsletter_markdown`: Target 400-550 words in crisp Markdown with this EXACT section order:\n"
             "   - `# <Punchy Numbers-First Headline>` (include core entity + verified figure)\n"
             "   - `## Lead Signal` — 3 tight, substantive paragraphs (~220-280 words):\n"
@@ -209,8 +226,14 @@ def writer_node(
             "(e.g., `EUR 14.8B capex`, `GBP 9B savings; 2 BESS + 6 synchronous condensers`, `1,800 MW / $2.4B through 2028`, or docket/date). "
             "NEVER put vague non-numbers like `Impacts incoming data centers` or `Covers market rules` in the middle slot. "
             "If an event genuinely has zero numbers in its raw text, write `Terms undisclosed` — never invent figures.\n"
-            "4. `linkedin_post`: 1 punchy, numbers-first LinkedIn post (120-180 words, crisp bullet points) built to accompany the 1200x675 PNG chart.\n"
-            "5. `x_thread`: 3-4 sharp tweets (<= 260 chars each) forming 1 X thread with primary source link.\n\n"
+            "4. `linkedin_post`: 1 high-engagement institutional LinkedIn post (120-180 words) built to accompany the 1200x675 PNG chart:\n"
+            "   - Lines 1-2: Scroll-stopping numbers-first hook visible above the '...see more' fold.\n"
+            "   - Body: 3-5 tight verified bullets comparing US vs EU grid/BESS data.\n"
+            "   - Close: 1 blunt institutional takeaway + clean CTA (`Primary filings tracked weekly in WattStack.`). Zero hashtag spam.\n"
+            "5. `x_thread`: 3-4 sharp tweets (<= 255 chars each):\n"
+            "   - Tweet 1: Sharpest single verified figure + `[Chart]` cue — NO external URL in Tweet 1 (to protect reach).\n"
+            "   - Tweets 2-3: Crisp US vs EU numbers breakdown.\n"
+            "   - Final tweet: Primary source URL + 1-line WattStack CTA.\n\n"
             "GOLD-STANDARD STYLE EXAMPLE (FOR VOICE & STRUCTURE ONLY — NEVER COPY ANY FACTS, ENTITIES, OR NUMBERS FROM THIS EXAMPLE):\n"
             "```\n"
             "# TenneT Commits €14.8B to Grid Expansion as European High-Voltage Backlogs Bite\n\n"
@@ -223,13 +246,13 @@ def writer_node(
             "Bottom line: European TSOs are no longer capital-constrained — they are supply-chain and permitting constrained, keeping firm megawatts scarce through decade-end.\n\n"
             "![Transatlantic Grid Capex](chart.png)\n\n"
             "## Transatlantic Radar\n"
-            "- **[US]** — PJM cleared capacity auction prices at record levels → $269.92/MW-day for 2025/2026 → Reprices behind-the-meter nuclear and gas co-location across Northern Virginia ([Source](https://example.invalid/pjm))\n"
-            "- **[EU]** — NESO contracted grid-forming storage and stability assets → £9 billion consumer savings; 2 BESS + 6 synchronous condensers → Validates grid-forming inverters as direct replacements for retired thermal inertia ([Source](https://example.invalid/neso))\n"
+            "- **[US]** — PJM cleared capacity auction prices at record levels → **$269.92/MW-day for 2025/2026** → Reprices behind-the-meter nuclear and gas co-location across Northern Virginia ([Source](https://example.invalid/pjm))\n"
+            "- **[EU]** — NESO contracted grid-forming storage and stability assets → **£9 billion consumer savings; 2 BESS + 6 synchronous condensers** → Validates grid-forming inverters as direct replacements for retired thermal inertia ([Source](https://example.invalid/neso))\n"
             "```\n\n"
-            f"LEAD_SIGNAL:\n{json.dumps(state.get('lead_signal'), indent=2, default=str)}\n\n"
-            f"RADAR_EVENTS:\n{json.dumps(state.get('radar_events'), indent=2, default=str)}\n\n"
-            f"ENTITY_CONTEXT:\n{json.dumps(state.get('entity_context'), indent=2, default=str)}\n\n"
-            f"CHART_DATASET:\n{json.dumps(state.get('chart_dataset'), indent=2, default=str)}"
+            f"LEAD_SIGNAL:{compact_json(_compact_event(state.get('lead_signal')))}\n"
+            f"RADAR_EVENTS:{compact_json([_compact_event(ev) for ev in (state.get('radar_events') or [])])}\n"
+            f"ENTITY_CONTEXT:{compact_json(state.get('entity_context') or [])}\n"
+            f"CHART_DATASET:{compact_json(state.get('chart_dataset') or {})}"
             f"{revision_block}"
         )
         package = call_gemini_structured(
@@ -238,6 +261,7 @@ def writer_node(
             response_schema=WriterPackage,
             system_instruction=BRAND_BIBLE_PROMPT,
             temperature=0.25,
+            thinking_budget=1024,
             settings=cfg,
         )
 

@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import re
+import time
 from typing import Any, Literal, TypedDict, TypeVar
 
 from pydantic import BaseModel, Field
 
 from src.config import Settings, get_settings
 
+logger = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
+_GENAI_CLIENT_CACHE: dict[str, Any] = {}
 
 # Engineering Standard #4: strictly banned AI clichés & hollow filler
 BANNED_CLICHES: tuple[str, ...] = (
@@ -160,6 +165,24 @@ def find_cliche_violations(text: str) -> list[str]:
     return hits
 
 
+def compact_json(obj: Any) -> str:
+    """Serialize prompt JSON compactly without indentation bloat (~25% fewer input tokens)."""
+    return json.dumps(obj, separators=(",", ":"), ensure_ascii=False, default=str)
+
+
+def _get_cached_genai_client(api_key: str) -> Any:
+    client = _GENAI_CLIENT_CACHE.get(api_key)
+    if client is None:
+        from google import genai
+
+        client = genai.Client(
+            api_key=api_key,
+            http_options={"api_version": "v1beta"},
+        )
+        _GENAI_CLIENT_CACHE[api_key] = client
+    return client
+
+
 def call_gemini_structured(
     *,
     model: str,
@@ -167,45 +190,58 @@ def call_gemini_structured(
     response_schema: type[T],
     system_instruction: str,
     temperature: float = 0.15,
+    thinking_budget: int | None = None,
     settings: Settings | None = None,
 ) -> T:
-    """Invoke `google-genai` with strict Pydantic JSON response schema and transient 503 fallback."""
-    import time
-
+    """Invoke `google-genai` with cached HTTP client, strict Pydantic JSON schema, and 503/404 fallback."""
     cfg = settings or get_settings()
     if not cfg.has_gemini:
         raise RuntimeError("GEMINI_API_KEY is not configured in `.env`.")
-    from google import genai
     from google.genai import errors as genai_errors
     from google.genai import types
 
-    client = genai.Client(
-        api_key=cfg.gemini_api_key.get_secret_value(),
-        http_options={"api_version": "v1beta"},
-    )
+    client = _get_cached_genai_client(cfg.gemini_api_key.get_secret_value())
     candidate_models = list(
         dict.fromkeys([model, "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"])
     )
     last_err: Exception | None = None
 
     for candidate in candidate_models:
+        use_thinking = thinking_budget is not None
         for attempt in range(2):
+            started = time.perf_counter()
+            config_kwargs: dict[str, Any] = {
+                "system_instruction": system_instruction,
+                "temperature": temperature,
+                "response_mime_type": "application/json",
+                "response_schema": response_schema,
+            }
+            if use_thinking and hasattr(types, "ThinkingConfig"):
+                config_kwargs["thinking_config"] = types.ThinkingConfig(
+                    thinking_budget=thinking_budget
+                )
             try:
                 response = client.models.generate_content(
                     model=candidate,
                     contents=prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_instruction,
-                        temperature=temperature,
-                        response_mime_type="application/json",
-                        response_schema=response_schema,
-                    ),
+                    config=types.GenerateContentConfig(**config_kwargs),
                 )
                 if not response.text:
                     raise ValueError(f"Gemini model '{candidate}' returned an empty payload.")
+                elapsed = time.perf_counter() - started
+                logger.info(
+                    "Gemini '%s' (%s) completed in %.1fs",
+                    candidate,
+                    response_schema.__name__,
+                    elapsed,
+                )
                 return response_schema.model_validate_json(response.text)
             except genai_errors.APIError as exc:
                 last_err = exc
+                if exc.code == 400 and use_thinking:
+                    # Gracefully fall back if a candidate model rejects ThinkingConfig
+                    use_thinking = False
+                    continue
                 if exc.code == 404:
                     break
                 if exc.code in (429, 500, 503):

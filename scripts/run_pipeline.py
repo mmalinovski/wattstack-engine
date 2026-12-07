@@ -50,7 +50,7 @@ def _load_recent_raw_signals(
     cutoff = (datetime.now(UTC) - timedelta(hours=lookback_hours)).isoformat()
     resp = (
         sb.table("raw_signals")
-        .select("*")
+        .select("id,source_name,region,original_language,raw_url,title,raw_text,scraped_at")
         .gte("scraped_at", cutoff)
         .order("scraped_at", desc=True)
         .limit(limit)
