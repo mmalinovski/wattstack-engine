@@ -72,7 +72,7 @@ jobs:
           FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT || 'WattStackEngine/0.1 (research@wattstack.io)' }}
           AUTO_PUBLISH: ${{ secrets.AUTO_PUBLISH || 'false' }}
-          SPONSOR_URL: ${{ secrets.SPONSOR_URL || 'https://wattstack.io/sponsor' }}
+          SPONSOR_URL: ${{ secrets.SPONSOR_URL || 'https://tally.so/r/gb04vJ' }}
           BEEHIIV_API_KEY: ${{ secrets.BEEHIIV_API_KEY }}
           BEEHIIV_PUBLICATION_ID: ${{ secrets.BEEHIIV_PUBLICATION_ID }}
           SOCIAL_PROVIDER: ${{ secrets.SOCIAL_PROVIDER || 'typefully' }}

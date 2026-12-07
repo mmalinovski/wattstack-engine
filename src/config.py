@@ -80,7 +80,7 @@ class Settings(BaseSettings):
         description="Exception-Only mode: auto-schedule when qa_score >= 9.0 and fact_check_passed.",
     )
     supabase_chart_bucket: str = Field(default="charts")
-    sponsor_url: str = Field(default="https://wattstack.io/sponsor")
+    sponsor_url: str = Field(default="https://tally.so/r/gb04vJ")
     sponsor_footer_cta: str = Field(
         default="Reach US & EU AI data center power, grid, and BESS decision-makers."
     )
