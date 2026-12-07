@@ -77,13 +77,16 @@ class DashboardStore:
                     top_date = rows[0].get("publish_date")
                     same_day = [r for r in rows if r.get("publish_date") == top_date]
                     # Prefer newest same-day issue (and hosted https:// chart URLs for cloud deploys)
-                    same_day.sort(
-                        key=lambda r: (
-                            1 if str(r.get("chart_path") or "").startswith("https://") else 0
+                    indexed_same_day = list(enumerate(same_day))
+                    indexed_same_day.sort(
+                        key=lambda pair: (
+                            1 if str(pair[1].get("chart_path") or "").startswith("https://") else 0,
+                            str((pair[1].get("social_posts_json") or {}).get("generated_at") or ""),
+                            pair[0],
                         ),
                         reverse=True,
                     )
-                    return same_day[0]
+                    return indexed_same_day[0][1]
             except Exception as exc:
                 logger.warning("Failed to fetch published_issues: %s", exc)
 

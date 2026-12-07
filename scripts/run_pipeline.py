@@ -196,6 +196,7 @@ async def execute_pipeline(
                     markdown_body=newsletter_md,
                     chart_path=persisted_chart_ref,
                     social_posts_json={
+                        "generated_at": datetime.now(UTC).isoformat(),
                         "subject_lines": subject_lines,
                         "preview_text": preview_text,
                         "linkedin_post": linkedin_post,
