@@ -258,3 +258,41 @@ async def test_run_pipeline_cli_editorial_dry_run(monkeypatch: pytest.MonkeyPatc
     assert summary["editorial"]["fact_check_passed"] is True
     assert summary["editorial"]["qa_score"] >= 9.0
     assert summary["editorial"]["dispatch"]["action"] == "dry_run_skipped_dispatch"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_telegram_notification_strips_newline_and_isolates_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.publishers.notify import send_ops_notification
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "12345:ABC-SECRET\n")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "999999\n")
+    cfg = Settings(_env_file=None)
+
+    route = respx.post("https://api.telegram.org/bot12345:ABC-SECRET/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+    res = await send_ops_notification(
+        headline="Test Alert",
+        summary_text="Body",
+        qa_score=9.5,
+        fact_check_passed=True,
+        settings=cfg,
+    )
+    assert route.called
+    assert res["telegram"] == "sent"
+
+    # Even if Telegram returns 500, send_ops_notification must not crash the pipeline
+    respx.post("https://api.telegram.org/bot12345:ABC-SECRET/sendMessage").mock(
+        return_value=httpx.Response(500, text="server error")
+    )
+    res_err = await send_ops_notification(
+        headline="Test Alert",
+        summary_text="Body",
+        qa_score=9.5,
+        fact_check_passed=True,
+        settings=cfg,
+    )
+    assert str(res_err["telegram"]).startswith("failed:")

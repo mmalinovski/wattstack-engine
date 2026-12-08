@@ -110,8 +110,8 @@ async def create_beehiiv_scheduled_draft(
         raise ValueError("Refusing Beehiiv publish: fact_check_passed must be True.")
 
     cfg = settings or get_settings()
-    api_key = cfg.beehiiv_api_key.get_secret_value()
-    pub_id = cfg.beehiiv_publication_id
+    api_key = cfg.beehiiv_api_key.get_secret_value().strip()
+    pub_id = cfg.beehiiv_publication_id.strip()
     if not api_key or not pub_id:
         raise RuntimeError(
             "Beehiiv credentials not configured. Set BEEHIIV_API_KEY and BEEHIIV_PUBLICATION_ID in .env."

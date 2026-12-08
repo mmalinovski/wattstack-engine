@@ -31,7 +31,12 @@ logger = logging.getLogger(__name__)
 
 
 def _route_after_triage(state: EditorialState) -> Literal["researcher", "end"]:
-    if not state.get("scored_events"):
+    scored = state.get("scored_events") or []
+    if len(scored) < 2:
+        logger.warning(
+            "Only %d qualifying signal(s) survived triage (minimum 2 required for an issue); aborting editorial run.",
+            len(scored),
+        )
         return "end"
     return "researcher"
 

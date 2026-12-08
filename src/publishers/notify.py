@@ -54,61 +54,69 @@ async def send_ops_notification(
 
     try:
         # 1. Telegram notification (photo with caption when chart exists, else text)
-        tg_token = cfg.telegram_bot_token.get_secret_value()
-        tg_chat = cfg.telegram_chat_id
+        tg_token = cfg.telegram_bot_token.get_secret_value().strip()
+        tg_chat = str(cfg.telegram_chat_id or "").strip()
         if tg_token and tg_chat:
-            tg_base = f"https://api.telegram.org/bot{tg_token}"
-            png_file = Path(chart_path) if chart_path else None
-            if png_file and png_file.exists():
-                with png_file.open("rb") as fh:
+            try:
+                tg_base = f"https://api.telegram.org/bot{tg_token}"
+                png_file = Path(chart_path) if chart_path else None
+                if png_file and png_file.exists():
+                    with png_file.open("rb") as fh:
+                        resp = await client.post(
+                            f"{tg_base}/sendPhoto",
+                            data={"chat_id": tg_chat, "caption": message[:1024]},
+                            files={"photo": (png_file.name, fh, "image/png")},
+                        )
+                else:
                     resp = await client.post(
-                        f"{tg_base}/sendPhoto",
-                        data={"chat_id": tg_chat, "caption": message[:1024]},
-                        files={"photo": (png_file.name, fh, "image/png")},
+                        f"{tg_base}/sendMessage",
+                        json={"chat_id": tg_chat, "text": message[:4000]},
                     )
-            else:
-                resp = await client.post(
-                    f"{tg_base}/sendMessage",
-                    json={"chat_id": tg_chat, "text": message[:4000]},
-                )
-            resp.raise_for_status()
-            delivery["telegram"] = "sent"
+                resp.raise_for_status()
+                delivery["telegram"] = "sent"
+            except Exception as exc:
+                logger.warning("Telegram notification failed (non-fatal): %s", exc)
+                delivery["telegram"] = f"failed: {type(exc).__name__}"
 
         # 2. Slack Incoming Webhook notification (Block Kit)
-        slack_url = cfg.slack_webhook_url.get_secret_value()
+        slack_url = cfg.slack_webhook_url.get_secret_value().strip()
         if slack_url:
-            blocks: list[dict[str, Any]] = [
-                {
-                    "type": "header",
-                    "text": {"type": "plain_text", "text": headline[:150]},
-                },
-                {
-                    "type": "section",
-                    "fields": [
-                        {"type": "mrkdwn", "text": f"*QA Score:*\n{qa_score:.1f}/10"},
-                        {
-                            "type": "mrkdwn",
-                            "text": f"*Fact-Check:*\n{'PASS ✅' if fact_check_passed else 'FAIL ❌'}",
-                        },
-                        {"type": "mrkdwn", "text": f"*Scraper Health:*\n{scraper_line}"},
-                    ],
-                },
-                {
-                    "type": "section",
-                    "text": {"type": "mrkdwn", "text": summary_text[:2500]},
-                },
-            ]
-            if chart_url:
-                blocks.append(
+            try:
+                blocks: list[dict[str, Any]] = [
                     {
-                        "type": "image",
-                        "image_url": chart_url,
-                        "alt_text": "Megawatt Brief 1200x675 Chart",
-                    }
-                )
-            resp = await client.post(slack_url, json={"text": headline, "blocks": blocks})
-            resp.raise_for_status()
-            delivery["slack"] = "sent"
+                        "type": "header",
+                        "text": {"type": "plain_text", "text": headline[:150]},
+                    },
+                    {
+                        "type": "section",
+                        "fields": [
+                            {"type": "mrkdwn", "text": f"*QA Score:*\n{qa_score:.1f}/10"},
+                            {
+                                "type": "mrkdwn",
+                                "text": f"*Fact-Check:*\n{'PASS ✅' if fact_check_passed else 'FAIL ❌'}",
+                            },
+                            {"type": "mrkdwn", "text": f"*Scraper Health:*\n{scraper_line}"},
+                        ],
+                    },
+                    {
+                        "type": "section",
+                        "text": {"type": "mrkdwn", "text": summary_text[:2500]},
+                    },
+                ]
+                if chart_url:
+                    blocks.append(
+                        {
+                            "type": "image",
+                            "image_url": chart_url,
+                            "alt_text": "Megawatt Brief 1200x675 Chart",
+                        }
+                    )
+                resp = await client.post(slack_url, json={"text": headline, "blocks": blocks})
+                resp.raise_for_status()
+                delivery["slack"] = "sent"
+            except Exception as exc:
+                logger.warning("Slack notification failed (non-fatal): %s", exc)
+                delivery["slack"] = f"failed: {type(exc).__name__}"
     finally:
         if owns_client:
             await client.aclose()
