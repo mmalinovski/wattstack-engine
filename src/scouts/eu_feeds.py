@@ -252,20 +252,21 @@ class NesoTecQueueScout(BaseScout):
 
         large_bess.sort(key=lambda pair: pair[0], reverse=True)
         signals: list[ScoutSignal] = []
-        for mw, rec in large_bess[:5]:
+        for mw, rec in large_bess[:2]:
             proj = str(rec.get("Project Name") or "GB Storage Project").strip()
             customer = str(rec.get("Customer Name") or "Developer undisclosed").strip()
             site = str(rec.get("Connection Site") or "GB Transmission").strip()
             status = str(rec.get("Project Status") or "Active").strip()
             eff = str(rec.get("MW Effective From") or "").strip()
             host_to = str(rec.get("HOST TO") or "NESO").strip()
+            plant_type = str(rec.get("Plant Type") or "Energy Storage System").strip()
             proj_id = str(rec.get("Project Number") or rec.get("Project ID") or rec.get("_id") or "").strip()
             slug = proj_id or proj.lower().replace(" ", "-")[:40]
             url = f"{self.portal_url}#{slug}"
-            title = f"NESO TEC Queue: {proj} ({mw:,.0f} MW BESS at {site})"
+            title = f"NESO TEC Queue: {proj} ({mw:,.0f} MW {plant_type} at {site})"
             raw_text = (
                 f"UK NESO Transmission Entry Capacity (TEC) Register update ({last_mod[:10] or 'live'}): "
-                f"{customer} holds {mw:,.0f} MW of battery energy storage capacity for {proj} "
+                f"{customer} holds {mw:,.0f} MW of {plant_type} capacity for {proj} "
                 f"connecting at {site} (Host TO: {host_to}, Status: {status}"
                 + (f", Effective: {eff}" if eff else "")
                 + ")."
