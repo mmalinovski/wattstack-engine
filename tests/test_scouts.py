@@ -11,9 +11,9 @@ import respx
 from src.config import Settings
 from src.db import EMBEDDING_DIM, cosine_similarity
 from src.scouts.base import BaseScout, GeminiEmbedder, ScoutSignal, firecrawl_scrape_page
-from src.scouts.eu_feeds import EuTedScout
+from src.scouts.eu_feeds import EuTedScout, NesoTecQueueScout
 from src.scouts.runner import run_scouts
-from src.scouts.us_feeds import SEC_WATCHLIST, FercScout, SecEdgarScout
+from src.scouts.us_feeds import SEC_WATCHLIST, EiaTodayInEnergyScout, FercScout, SecEdgarScout
 
 
 class _FakeEmbedder(GeminiEmbedder):
@@ -289,3 +289,97 @@ async def test_runner_embeds_dedups_and_isolates_crashing_scout() -> None:
     assert len(db.tables["raw_signals"]) == 1
     assert len(db.tables["raw_signals"][0]["embedding"]) == EMBEDDING_DIM
     assert len(db.tables["scraper_runs"]) == 2
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_eia_and_neso_tec_queue_scouts_extract_hard_power_metrics() -> None:
+    eia_rss = """<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>EIA</title>
+      <item>
+        <title>U.S. utility-scale battery storage capacity reaches 28 GW in 2026</title>
+        <link>https://www.eia.gov/todayinenergy/detail.php?id=99999</link>
+        <description>ERCOT and CAISO added 12 GW of utility-scale BESS.</description>
+      </item>
+      <item>
+        <title>Midwest gasoline refinery runs rise ahead of holiday</title>
+        <link>https://www.eia.gov/todayinenergy/detail.php?id=88888</link>
+        <description>Crude oil refinery utilization increased.</description>
+      </item>
+    </channel></rss>"""
+    respx.get("https://www.eia.gov/rss/todayinenergy.xml").mock(
+        return_value=httpx.Response(200, text=eia_rss)
+    )
+    respx.get("https://www.eia.gov/todayinenergy/detail.php?id=99999").mock(
+        return_value=httpx.Response(
+            200,
+            headers={"content-type": "text/html"},
+            text="<article><p>Utility-scale battery storage reached 28 GW across ERCOT and PJM in 2026.</p></article>",
+        )
+    )
+
+    eia_scout = EiaTodayInEnergyScout(Settings(_env_file=None))
+    async with eia_scout.build_http_client() as client:
+        eia_signals = await eia_scout.fetch(client)
+    assert len(eia_signals) == 1
+    assert "28 GW" in eia_signals[0].raw_text
+    assert eia_signals[0].region == "US"
+
+    respx.get("https://api.neso.energy/api/3/action/package_search").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "result": {
+                    "results": [
+                        {
+                            "resources": [
+                                {
+                                    "id": "res-tec-1",
+                                    "datastore_active": True,
+                                    "last_modified": "2026-12-08T09:00:00",
+                                }
+                            ]
+                        }
+                    ]
+                }
+            },
+        )
+    )
+    respx.get("https://api.neso.energy/api/3/action/datastore_search").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "result": {
+                    "records": [
+                        {
+                            "_id": 1,
+                            "Project Name": "Calderside BESS",
+                            "Customer Name": "Advance Grid Solutions",
+                            "Connection Site": "Strathaven 400kV",
+                            "Cumulative Total Capacity (MW)": 500.0,
+                            "Project Status": "Scoping",
+                            "Plant Type": "Energy Storage System",
+                            "HOST TO": "SPT",
+                            "Project Number": "P-500",
+                        },
+                        {
+                            "_id": 2,
+                            "Project Name": "Small BESS",
+                            "Customer Name": "Mini Dev",
+                            "Connection Site": "Local",
+                            "Cumulative Total Capacity (MW)": 49.0,
+                            "Project Status": "Scoping",
+                            "Plant Type": "Energy Storage System",
+                        },
+                    ]
+                }
+            },
+        )
+    )
+
+    neso_scout = NesoTecQueueScout(Settings(_env_file=None))
+    async with neso_scout.build_http_client() as client:
+        neso_signals = await neso_scout.fetch(client)
+    assert len(neso_signals) == 1
+    assert "500 MW" in neso_signals[0].title
+    assert neso_signals[0].region == "EU"

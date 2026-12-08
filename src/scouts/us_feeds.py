@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Any
 from urllib.parse import urljoin
 
@@ -218,6 +219,144 @@ class FercScout(BaseScout):
         return signals
 
 
+_SEC_METRIC_RE = re.compile(
+    r"(?:\$\s*\d+(?:[.,]\d+)?\s*(?:billion|million|bn|mn|B|M)?"
+    r"|\b\d+(?:[.,]\d+)?\s*(?:GW|MW|GWh|MWh|megawatt|gigawatt)\b)",
+    re.IGNORECASE,
+)
+
+
+def _extract_high_signal_sec_excerpts(html_text: str, max_chars: int = 3200) -> str:
+    """Pull the highest-signal MW/GW/$B power & data-center paragraphs from an SEC 10-Q/8-K body."""
+    soup = BeautifulSoup(html_text, "html.parser")
+    for noisy in soup.select("script, style, ix\\:hidden"):
+        noisy.decompose()
+    blocks: list[str] = []
+    for tag in soup.select("p, div, li, tr"):
+        if tag.find(["p", "table"]):
+            continue
+        txt = re.sub(r"\s+", " ", tag.get_text(" ", strip=True)).strip()
+        if 45 <= len(txt) <= 900:
+            blocks.append(txt)
+
+    if not blocks:
+        return strip_html(html_text)[:max_chars]
+
+    scored: list[tuple[int, str]] = []
+    seen: set[str] = set()
+    for blk in blocks:
+        key = blk[:90].lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        lowered = blk.lower()
+        kw_hits = sum(1 for kw in SEC_POWER_KEYWORDS if kw in lowered)
+        metric_hits = len(_SEC_METRIC_RE.findall(blk))
+        if kw_hits == 0 and metric_hits == 0:
+            continue
+        score = kw_hits * 3 + metric_hits * 5
+        if any(k in lowered for k in ("data center", "hyperscale", "capital expenditure", "capex", "backlog", "megawatt", "gigawatt")):
+            score += 6
+        scored.append((score, blk))
+
+    if not scored:
+        return strip_html(html_text)[:max_chars]
+
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    selected: list[str] = []
+    total = 0
+    for _, blk in scored[:8]:
+        if total + len(blk) + 2 > max_chars:
+            break
+        selected.append(blk)
+        total += len(blk) + 2
+    return "\n\n".join(selected)
+
+
+class EiaTodayInEnergyScout(BaseScout):
+    """Official U.S. Energy Information Administration (EIA) power, BESS & capacity additions scout."""
+
+    source_name = "us_eia_power"
+    region: SignalRegion = "US"
+    is_free_api = True
+    rss_url = "https://www.eia.gov/rss/todayinenergy.xml"
+    power_keywords: tuple[str, ...] = (
+        "electricity",
+        "electric",
+        "power",
+        "grid",
+        "battery",
+        "storage",
+        "bess",
+        "generation",
+        "capacity",
+        "megawatt",
+        "gigawatt",
+        "mw",
+        "gw",
+        "nuclear",
+        "natural gas",
+        "solar",
+        "wind",
+        "transmission",
+        "data center",
+        "ercot",
+        "pjm",
+        "caiso",
+        "miso",
+    )
+    exclude_keywords: tuple[str, ...] = (
+        "refiner",
+        "gasoline",
+        "diesel",
+        "crude oil",
+        "jet fuel",
+        "propane",
+        "motor fuel",
+    )
+
+    async def fetch(self, client: httpx.AsyncClient) -> list[ScoutSignal]:
+        resp = await client.get(self.rss_url, timeout=20.0)
+        resp.raise_for_status()
+        parsed = feedparser.parse(resp.text)
+
+        matched: list[tuple[str, str, str, str | None]] = []
+        seen_urls: set[str] = set()
+        for entry in parsed.entries:
+            title = strip_html(entry.get("title", ""))
+            summary = strip_html(entry.get("summary", "") or entry.get("description", ""))
+            link = str(entry.get("link", "")).strip()
+            if not title or not link or link in seen_urls:
+                continue
+            combined = f"{title} {summary}".lower()
+            if any(ex in combined for ex in self.exclude_keywords):
+                continue
+            if not any(kw in combined for kw in self.power_keywords):
+                continue
+            seen_urls.add(link)
+            matched.append((title, summary, link, entry.get("published") or entry.get("updated")))
+
+        top = matched[:6]
+        excerpts = list(
+            await asyncio.gather(*[fetch_article_excerpt(link, client) for _, _, link, _ in top])
+        )
+        signals: list[ScoutSignal] = []
+        for (title, summary, link, pub_raw), excerpt in zip(top, excerpts, strict=False):
+            body = f"{title}\n\n{excerpt or summary}".strip()
+            signals.append(
+                ScoutSignal(
+                    source_name=self.source_name,
+                    region=self.region,
+                    original_language="en",
+                    raw_url=link,
+                    title=title,
+                    raw_text=body[:3500],
+                    scraped_at=parse_rfc_or_iso_date(pub_raw),
+                )
+            )
+        return signals
+
+
 class SecEdgarScout(BaseScout):
     """SEC EDGAR Submissions JSON watcher for recent 8-K/10-Q filings from key utilities & OEMs."""
 
@@ -275,13 +414,13 @@ class SecEdgarScout(BaseScout):
 
                     excerpt = ""
                     try:
-                        # Fetch leading excerpt (first ~30 KB) to match power/data-center keywords
+                        # Fetch up to 450 KB and extract the highest-signal MW/GW/$B paragraphs
                         doc_resp = await client.get(
                             doc_url,
-                            headers={**headers, "Range": "bytes=0-32767"},
+                            headers={**headers, "Range": "bytes=0-460799"},
                         )
                         if doc_resp.status_code in (200, 206):
-                            excerpt = strip_html(doc_resp.text)[:2500]
+                            excerpt = _extract_high_signal_sec_excerpts(doc_resp.text, max_chars=3200)
                     except Exception as doc_exc:
                         logger.debug("SEC filing body fetch skipped for %s: %s", doc_url, doc_exc)
 
@@ -464,6 +603,7 @@ class ErcotFirecrawlScout(BaseScout):
 
 
 US_SCOUTS: list[type[BaseScout]] = [
+    EiaTodayInEnergyScout,
     FercScout,
     SecEdgarScout,
     PjmFirecrawlScout,

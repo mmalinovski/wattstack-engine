@@ -177,6 +177,20 @@ def chart_maker_node(
     if not chart_dataset:
         return {"chart_path": ""}
 
+    labels = chart_dataset.get("labels") or []
+    datasets = chart_dataset.get("datasets") or []
+    has_positive_data = any(
+        v is not None and float(v) > 0
+        for ds in datasets
+        for v in (ds.get("data") or [])
+    )
+    if not labels or not has_positive_data:
+        logger.warning(
+            "Skipping chart rendering because chart_dataset has no numeric bars (labels=%d).",
+            len(labels),
+        )
+        return {"chart_path": ""}
+
     explicit_out = state.get("chart_output_path")
     output_path = Path(explicit_out) if explicit_out else None
 

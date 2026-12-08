@@ -326,3 +326,17 @@ def test_chart_sanitizer_and_mixed_unit_guardrail() -> None:
     assert sanitized["value_suffix"] == "B"
     assert sanitized["x_axis_label"] == "Value (Billions)"
     assert len(sanitized["labels"][0]) <= 28
+
+
+def test_chart_maker_skips_rendering_empty_chart() -> None:
+    from src.agents.chart_maker import chart_maker_node
+
+    out = chart_maker_node(
+        {
+            "chart_dataset": {
+                "labels": [],
+                "datasets": [{"label": "US", "data": [], "color": "amber"}],
+            }
+        }
+    )
+    assert out == {"chart_path": ""}

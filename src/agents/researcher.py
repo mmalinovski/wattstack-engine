@@ -175,10 +175,12 @@ def _build_deterministic_chart_dataset(
     capex_eu: list[tuple[str, float, str, str]] = []
 
     source_display_names = {
+        "us_eia_power": "US EIA",
         "ferc_rss": "FERC",
         "sec_edgar_filings": "SEC EDGAR",
         "pjm_firecrawl": "PJM",
         "ercot_firecrawl": "ERCOT",
+        "neso_tec_queue": "NESO TEC Queue",
         "eu_ted_tenders": "EU TED",
         "bnetza_tennet_de": "TenneT / BNetzA",
         "rte_france": "RTE France",

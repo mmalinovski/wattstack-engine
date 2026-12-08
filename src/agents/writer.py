@@ -205,6 +205,12 @@ def writer_node(
 
         radar_events = state.get("radar_events") or []
         radar_count = len(radar_events)
+        chart_path_str = str(state.get("chart_path") or "").strip()
+        chart_instruction = (
+            f"   - Embedded chart on its own line: `![<Concise Descriptive Chart Title>]({chart_path_str})`\n"
+            if chart_path_str
+            else "   - No chart image was rendered for this cycle: omit any Markdown image tag.\n"
+        )
 
         prompt = (
             "Draft the Megawatt Brief B2B intelligence issue using ONLY verified facts from LEAD_SIGNAL, "
@@ -226,7 +232,7 @@ def writer_node(
             "     * **Beat 2 (What's Really Happening Under the Hood):** Explain the real-world engineering or capital friction in plain, blunt prose. "
             "Contrast what outsiders assume (e.g., big budgets = fast power) with what the filings actually reveal. Mix short 6-10 word sentences with data.\n"
             "     * **Beat 3 (Winners, Losers & The Read-Through):** Bluntly name who wins and who gets squeezed (hyperscalers, BESS developers, TSOs, OEMs, legacy thermal) and close with one memorable takeaway line.\n"
-            f"   - Embedded chart on its own line: `![Chart Title]({state.get('chart_path', '')})`\n"
+            f"{chart_instruction}"
             f"   - `## Transatlantic Radar` (EXACT SPELLING REQUIRED) with EXACTLY {radar_count} bullets covering ONLY the distinct items in RADAR_EVENTS "
             "(NEVER repeat LEAD_SIGNAL as a Radar bullet!):\n"
             "     `- **[US]** — What happened → **Hard metric / figure** → Blunt operational or capital takeaway ([Source](raw_url))`\n"

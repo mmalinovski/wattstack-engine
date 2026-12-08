@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urljoin
 
@@ -109,16 +110,21 @@ class EuTedScout(BaseScout):
     ted_query = "classification-cpv IN (31170000 31210000 31440000 45232220 45232221)"
 
     async def fetch(self, client: httpx.AsyncClient) -> list[ScoutSignal]:
+        since = (datetime.now(UTC) - timedelta(days=45)).strftime("%Y%m%d")
         payload = {
-            "query": self.ted_query,
+            "query": f"{self.ted_query} AND publication-date >= {since}",
             "fields": [
                 "publication-number",
                 "notice-title",
                 "buyer-name",
                 "publication-date",
                 "classification-cpv",
+                "total-value",
+                "total-value-cur",
+                "estimated-value-proc",
+                "estimated-value-cur-proc",
             ],
-            "limit": 15,
+            "limit": 25,
             "page": 1,
             "scope": "ACTIVE",
         }
@@ -144,13 +150,32 @@ class EuTedScout(BaseScout):
             cpvs = notice.get("classification-cpv") or []
             cpv_str = ", ".join(str(c) for c in cpvs) if isinstance(cpvs, list) else str(cpvs)
 
+            raw_val = notice.get("total-value") or notice.get("estimated-value-proc")
+            raw_cur = notice.get("total-value-cur") or notice.get("estimated-value-cur-proc")
+            cur_code = raw_cur[0] if isinstance(raw_cur, list) and raw_cur else (str(raw_cur) if raw_cur else "EUR")
+            val_clause = ""
+            if raw_val is not None:
+                try:
+                    num_val = float(raw_val[0] if isinstance(raw_val, list) else raw_val)
+                    # Skip minor sub-€500k procurement orders when explicit value is disclosed
+                    if cur_code.upper() in ("EUR", "GBP", "USD") and num_val < 500_000:
+                        continue
+                    if num_val >= 1_000_000_000:
+                        val_clause = f" | Estimated Value: {num_val / 1_000_000_000:.2f} billion {cur_code}"
+                    elif num_val >= 1_000_000:
+                        val_clause = f" | Estimated Value: {num_val / 1_000_000:.1f} million {cur_code}"
+                    else:
+                        val_clause = f" | Estimated Value: {num_val:,.0f} {cur_code}"
+                except (TypeError, ValueError):
+                    pass
+
             if not title:
                 title = f"EU TED Grid/BESS Tender {pub_num}"
 
             notice_url = f"https://ted.europa.eu/en/notice/-/detail/{pub_num}"
             raw_text = (
                 f"EU TED Tender {pub_num} | Buyer: {buyer or 'Undisclosed'} | "
-                f"Published: {pub_date or 'N/A'} | CPV: {cpv_str or 'N/A'}\n\n{title}"
+                f"Published: {pub_date or 'N/A'}{val_clause} | CPV: {cpv_str or 'N/A'}\n\n{title}"
             )
 
             signals.append(
@@ -165,6 +190,97 @@ class EuTedScout(BaseScout):
                 )
             )
 
+        # Prioritize tenders with disclosed multi-million values first
+        signals.sort(key=lambda s: 1 if "Estimated Value:" in s.raw_text else 0, reverse=True)
+        return signals[:10]
+
+
+class NesoTecQueueScout(BaseScout):
+    """UK NESO live Transmission Entry Capacity (TEC) Register CKAN API scout for utility-scale BESS."""
+
+    source_name = "neso_tec_queue"
+    region: SignalRegion = "EU"
+    original_language = "en"
+    is_free_api = True
+    ckan_search_url = "https://api.neso.energy/api/3/action/package_search"
+    ckan_datastore_url = "https://api.neso.energy/api/3/action/datastore_search"
+    portal_url = "https://www.neso.energy/data-portal/transmission-entry-capacity-tec-register"
+
+    async def fetch(self, client: httpx.AsyncClient) -> list[ScoutSignal]:
+        pkg_resp = await client.get(
+            self.ckan_search_url,
+            params={"q": "TEC Register", "rows": 1},
+            timeout=20.0,
+        )
+        pkg_resp.raise_for_status()
+        results = pkg_resp.json().get("result", {}).get("results", [])
+        if not results:
+            return []
+        resources = results[0].get("resources", [])
+        active_res = next((r for r in resources if r.get("datastore_active")), None)
+        if not active_res:
+            return []
+
+        resource_id = active_res["id"]
+        last_mod = str(active_res.get("last_modified") or "")
+        ds_resp = await client.get(
+            self.ckan_datastore_url,
+            params={"resource_id": resource_id, "q": "Energy Storage", "limit": 100},
+            timeout=20.0,
+        )
+        ds_resp.raise_for_status()
+        records = ds_resp.json().get("result", {}).get("records", [])
+
+        large_bess: list[tuple[float, dict[str, Any]]] = []
+        seen_projects: set[str] = set()
+        for rec in records:
+            plant = str(rec.get("Plant Type") or "").lower()
+            if "storage" not in plant and "battery" not in plant:
+                continue
+            mw_raw = rec.get("Cumulative Total Capacity (MW)") or rec.get("MW Connected") or rec.get("MW Increase / Decrease")
+            try:
+                mw = float(mw_raw)
+            except (TypeError, ValueError):
+                continue
+            if mw < 200.0:
+                continue
+            proj = str(rec.get("Project Name") or "").strip()
+            if not proj or proj.lower() in seen_projects:
+                continue
+            seen_projects.add(proj.lower())
+            large_bess.append((mw, rec))
+
+        large_bess.sort(key=lambda pair: pair[0], reverse=True)
+        signals: list[ScoutSignal] = []
+        for mw, rec in large_bess[:5]:
+            proj = str(rec.get("Project Name") or "GB Storage Project").strip()
+            customer = str(rec.get("Customer Name") or "Developer undisclosed").strip()
+            site = str(rec.get("Connection Site") or "GB Transmission").strip()
+            status = str(rec.get("Project Status") or "Active").strip()
+            eff = str(rec.get("MW Effective From") or "").strip()
+            host_to = str(rec.get("HOST TO") or "NESO").strip()
+            proj_id = str(rec.get("Project Number") or rec.get("Project ID") or rec.get("_id") or "").strip()
+            slug = proj_id or proj.lower().replace(" ", "-")[:40]
+            url = f"{self.portal_url}#{slug}"
+            title = f"NESO TEC Queue: {proj} ({mw:,.0f} MW BESS at {site})"
+            raw_text = (
+                f"UK NESO Transmission Entry Capacity (TEC) Register update ({last_mod[:10] or 'live'}): "
+                f"{customer} holds {mw:,.0f} MW of battery energy storage capacity for {proj} "
+                f"connecting at {site} (Host TO: {host_to}, Status: {status}"
+                + (f", Effective: {eff}" if eff else "")
+                + ")."
+            )
+            signals.append(
+                ScoutSignal(
+                    source_name=self.source_name,
+                    region=self.region,
+                    original_language="en",
+                    raw_url=url,
+                    title=title,
+                    raw_text=raw_text,
+                    scraped_at=parse_rfc_or_iso_date(last_mod),
+                )
+            )
         return signals
 
 
@@ -318,6 +434,7 @@ class RteFranceScout(_FirecrawlTsoBaseScout):
 
 
 EU_SCOUTS: list[type[BaseScout]] = [
+    NesoTecQueueScout,
     EuTedScout,
     EntsoeScout,
     EirGridScout,
