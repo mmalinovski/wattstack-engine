@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from src.config import Settings
-from src.dashboard.app import create_dashboard_app
+from src.dashboard.app import create_dashboard_app, format_friendly_date, format_timestamp_parts
 from src.publishers.playbook import (
     build_daily_playbook,
     format_playbook_telegram_html,
@@ -129,3 +129,20 @@ def test_dashboard_renders_playbook_panel_and_send_action() -> None:
     post_resp = client.post("/actions/send-playbook")
     assert post_resp.status_code == 200
     assert "Telegram skipped" in post_resp.text
+
+
+def test_friendly_cet_and_utc_timestamp_formatting() -> None:
+    winter = format_timestamp_parts("2026-12-08T22:12:17.978382+00:00")
+    assert winter["local"] == "08 Dec 2026, 23:12 CET"
+    assert winter["utc"] == "22:12 UTC"
+
+    cross_midnight = format_timestamp_parts("2026-12-08T23:30:00+00:00")
+    assert cross_midnight["local"] == "09 Dec 2026, 00:30 CET"
+    assert cross_midnight["utc"] == "08 Dec, 23:30 UTC"
+
+    summer = format_timestamp_parts("2026-07-15T11:00:00Z")
+    assert summer["local"] == "15 Jul 2026, 13:00 CEST"
+    assert summer["utc"] == "11:00 UTC"
+
+    assert format_friendly_date("2026-12-08") == "Tue, 08 Dec 2026"
+

@@ -45,7 +45,7 @@
           QA Score: {{ "%.1f"|format(issue.qa_score) if issue.qa_score is not none else "—" }}/10
         </span>
         <span class="badge" style="background:rgba(148,163,184,0.14); color:#CBD5E1;">
-          Date: {{ issue.publish_date }}
+          Date: {{ issue.publish_date | friendly_date }}
         </span>
         {% if issue.beehiiv_post_id %}
           <span class="badge badge-ok">Beehiiv: {{ issue.beehiiv_post_id }}</span>

@@ -6,7 +6,7 @@
         <th scope="col">Source</th>
         <th scope="col">Status</th>
         <th scope="col">Items Fetched</th>
-        <th scope="col">Ran At (UTC)</th>
+        <th scope="col">Ran At (CET / UTC)</th>
         <th scope="col">Error Message</th>
       </tr>
     </thead>
@@ -24,7 +24,13 @@
           {% endif %}
         </td>
         <td>{{ run.items_fetched }}</td>
-        <td>{{ run.ran_at }}</td>
+        <td>
+          {% set ts = run.ran_at | dt_parts %}
+          <span style="color:#F8FAFC; font-weight:600; white-space:nowrap;">{{ ts.local }}</span>
+          {% if ts.utc %}
+            <span style="color:#94A3B8; font-size:11.5px; margin-left:6px; white-space:nowrap;">({{ ts.utc }})</span>
+          {% endif %}
+        </td>
         <td style="color:#FCA5A5;">{{ run.error_message or "—" }}</td>
       </tr>
       {% endfor %}

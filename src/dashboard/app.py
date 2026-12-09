@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -195,6 +196,59 @@ class DashboardStore:
 _MD_RENDERER = MarkdownIt("commonmark", {"html": False, "breaks": True, "typographer": True})
 
 
+def _parse_iso_datetime(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, str) and value.strip():
+        raw = value.strip()
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+    else:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+def format_timestamp_parts(value: Any, tz_name: str = "Europe/Prague") -> dict[str, str]:
+    """Convert an ISO timestamp into friendly local (CET/CEST) and UTC display parts."""
+    dt = _parse_iso_datetime(value)
+    if dt is None:
+        fallback = str(value).strip() if value else "—"
+        return {"local": fallback, "utc": ""}
+    try:
+        local_tz = ZoneInfo(tz_name)
+    except Exception:
+        local_tz = ZoneInfo("Europe/Prague")
+    dt_utc = dt.astimezone(UTC)
+    dt_local = dt_utc.astimezone(local_tz)
+    tz_abbr = dt_local.tzname() or "CET"
+    return {
+        "local": f"{dt_local.strftime('%d %b %Y, %H:%M')} {tz_abbr}",
+        "utc": f"{dt_utc.strftime('%H:%M')} UTC"
+        if dt_utc.date() == dt_local.date()
+        else f"{dt_utc.strftime('%d %b, %H:%M')} UTC",
+    }
+
+
+def format_friendly_date(value: Any) -> str:
+    """Convert a YYYY-MM-DD date string to e.g. 'Tue, 08 Dec 2026'."""
+    if isinstance(value, datetime):
+        return value.strftime("%a, %d %b %Y")
+    if isinstance(value, date):
+        return value.strftime("%a, %d %b %Y")
+    if isinstance(value, str) and value.strip():
+        raw = value.strip()
+        try:
+            parsed = date.fromisoformat(raw[:10])
+            return parsed.strftime("%a, %d %b %Y")
+        except ValueError:
+            return raw
+    return "—"
+
+
 def _chart_url_for_template(chart_path: str | None) -> str | None:
     if not chart_path:
         return None
@@ -289,6 +343,10 @@ def create_dashboard_app(
     cfg = settings or get_settings()
     store = DashboardStore(settings=cfg, db_client=db_client)
     templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+    templates.env.filters["dt_parts"] = lambda val: format_timestamp_parts(
+        val, tz_name=cfg.playbook_timezone
+    )
+    templates.env.filters["friendly_date"] = format_friendly_date
 
     app = FastAPI(title="WattStack Engine — Ops Dashboard", version="0.1.0")
     app.state.store = store
