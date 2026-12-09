@@ -93,6 +93,115 @@
 
     .pill-amber { color: var(--amber); border-color: rgba(245, 158, 11, 0.45); }
     .pill-ok { color: #6EE7B7; border-color: rgba(16, 185, 129, 0.45); }
+    .pill-blue { color: var(--ice-blue); border-color: rgba(56, 189, 248, 0.45); }
+
+    .playbook-wrap {
+      padding: 16px 20px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .playbook-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .playbook-item {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      flex-wrap: wrap;
+      transition: opacity 0.15s ease, border-color 0.15s ease;
+    }
+
+    .playbook-item.done {
+      opacity: 0.58;
+      border-color: rgba(16, 185, 129, 0.4);
+    }
+
+    .playbook-item.done .playbook-step-title {
+      text-decoration: line-through;
+    }
+
+    .playbook-check-label {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      cursor: pointer;
+      flex: 1 1 420px;
+    }
+
+    .playbook-checkbox {
+      width: 18px;
+      height: 18px;
+      margin-top: 2px;
+      accent-color: var(--ok);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .playbook-item-body {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .playbook-item-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .playbook-step-title {
+      font-size: 13.5px;
+      color: var(--text);
+    }
+
+    .playbook-step-detail {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .playbook-step-links {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .channel-badge {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      padding: 2px 7px;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+
+    .channel-beehiiv { background: rgba(245, 158, 11, 0.18); color: #FCD34D; border: 1px solid rgba(245, 158, 11, 0.45); }
+    .channel-x { background: rgba(248, 250, 252, 0.12); color: #F8FAFC; border: 1px solid rgba(248, 250, 252, 0.35); }
+    .channel-linkedin { background: rgba(56, 189, 248, 0.18); color: #7DD3FC; border: 1px solid rgba(56, 189, 248, 0.45); }
+    .channel-reddit { background: rgba(249, 115, 22, 0.18); color: #FDBA74; border: 1px solid rgba(249, 115, 22, 0.45); }
+    .channel-ops { background: rgba(16, 185, 129, 0.16); color: #6EE7B7; border: 1px solid rgba(16, 185, 129, 0.4); }
+
+    .playbook-safety {
+      font-size: 12px;
+      color: var(--text-muted);
+      padding: 8px 12px;
+      border-radius: 6px;
+      background: rgba(30, 41, 59, 0.45);
+      border: 1px dashed var(--border);
+    }
 
     main {
       max-width: 1320px;
@@ -497,6 +606,59 @@
       await navigator.clipboard.writeText(plain);
       flashBtn(btn, "Copied Markdown ✓");
     }
+
+    function playbookStorageKey(dateIso) {
+      return "megawatt_playbook_" + dateIso;
+    }
+
+    function loadPlaybookState(dateIso) {
+      try {
+        return JSON.parse(localStorage.getItem(playbookStorageKey(dateIso)) || "{}");
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function applyPlaybookChecks() {
+      const wrap = document.querySelector(".playbook-wrap");
+      if (!wrap) return;
+      const dateIso = wrap.dataset.playbookDate;
+      const state = loadPlaybookState(dateIso);
+      const boxes = wrap.querySelectorAll(".playbook-checkbox");
+      let doneCount = 0;
+      boxes.forEach((box) => {
+        const checked = Boolean(state[box.dataset.stepId]);
+        box.checked = checked;
+        const item = box.closest(".playbook-item");
+        if (item) item.classList.toggle("done", checked);
+        if (checked) doneCount += 1;
+      });
+      const pill = document.getElementById("playbook-progress");
+      if (pill) {
+        const total = Number(pill.dataset.total || boxes.length);
+        pill.textContent = doneCount + " / " + total + " done";
+        pill.classList.toggle("pill-ok", total > 0 && doneCount === total);
+      }
+    }
+
+    function togglePlaybookStep(dateIso, stepId, checked) {
+      const state = loadPlaybookState(dateIso);
+      state[stepId] = Boolean(checked);
+      try {
+        localStorage.setItem(playbookStorageKey(dateIso), JSON.stringify(state));
+      } catch (e) {}
+      applyPlaybookChecks();
+    }
+
+    function resetPlaybookChecks(dateIso) {
+      try {
+        localStorage.removeItem(playbookStorageKey(dateIso));
+      } catch (e) {}
+      applyPlaybookChecks();
+    }
+
+    document.addEventListener("DOMContentLoaded", applyPlaybookChecks);
+    document.addEventListener("htmx:afterSwap", applyPlaybookChecks);
   </script>
 </head>
 <body>
@@ -526,6 +688,10 @@
   </header>
 
   <main>
+    <section class="panel" id="playbook-panel" aria-labelledby="playbook-heading">
+      {% include "partials/daily_playbook.html" %}
+    </section>
+
     <section class="panel" id="issue-panel" aria-labelledby="issue-heading">
       {% include "partials/issue_preview.html" %}
     </section>

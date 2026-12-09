@@ -32,6 +32,7 @@ from src.publishers.beehiiv import (
     attach_chart_url_in_markdown,
     create_beehiiv_scheduled_draft,
 )
+from src.publishers.playbook import build_daily_playbook, send_daily_playbook_telegram
 from src.publishers.social import next_publish_slot_est
 from src.scouts.runner import run_scouts
 
@@ -387,6 +388,7 @@ def create_dashboard_app(
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request) -> HTMLResponse:
         issue = store.get_latest_issue()
+        playbook = build_daily_playbook(latest_issue=issue, slot="morning", settings=cfg)
         return templates.TemplateResponse(
             request=request,
             name="index.html",
@@ -396,10 +398,43 @@ def create_dashboard_app(
                 "auth_enabled": cfg.require_dashboard_auth,
                 "user_email": getattr(request.state, "user_email", None),
                 "supabase_configured": cfg.has_supabase,
+                "playbook": playbook,
+                "playbook_feedback": None,
                 "scraper_runs": store.list_scraper_runs(limit=20),
                 "scored_events": store.list_scored_events(limit=15),
                 **_issue_template_context(issue, cfg, push_feedback=None),
             },
+        )
+
+    @app.post("/actions/send-playbook", response_class=HTMLResponse)
+    async def action_send_playbook(request: Request) -> HTMLResponse:
+        issue = store.get_latest_issue()
+        playbook = build_daily_playbook(latest_issue=issue, slot="morning", settings=cfg)
+        res = await send_daily_playbook_telegram(playbook, settings=cfg)
+        tg_status = str(res.get("telegram") or "")
+        if tg_status == "sent":
+            feedback = {
+                "kind": "ok",
+                "message": (
+                    f"Sent {playbook.weekday_name}'s Growth Playbook ({playbook.date_iso}) to Telegram."
+                ),
+            }
+        elif tg_status == "skipped":
+            feedback = {
+                "kind": "warn",
+                "message": (
+                    "Telegram skipped: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in environment."
+                ),
+            }
+        else:
+            feedback = {
+                "kind": "warn",
+                "message": f"Telegram send failed ({tg_status}). Check bot token and chat ID.",
+            }
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/daily_playbook.html",
+            context={"playbook": playbook, "playbook_feedback": feedback},
         )
 
     @app.get("/partials/scrapers", response_class=HTMLResponse)

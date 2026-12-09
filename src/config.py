@@ -96,10 +96,22 @@ class Settings(BaseSettings):
     social_webhook_url: str = Field(default="")
     social_schedule_hour_est: int = Field(default=8, ge=0, le=23)
 
-    # Ops Notifications (Telegram / Slack)
+    # Ops Notifications (Telegram / Slack) & Daily Playbook
     telegram_bot_token: SecretStr = Field(default=SecretStr(""))
     telegram_chat_id: str = Field(default="")
     slack_webhook_url: SecretStr = Field(default=SecretStr(""))
+    ops_desk_url: str = Field(
+        default="https://wattstack-engine-production.up.railway.app",
+        description="Public URL of the Megawatt Brief Ops Desk for daily playbook links.",
+    )
+    beehiiv_pub_url: str = Field(
+        default="https://megawatt-brief.beehiiv.com",
+        description="Public Beehiiv newsletter URL.",
+    )
+    playbook_timezone: str = Field(
+        default="Europe/Prague",
+        description="IANA timezone used to render daily playbook dates and weekday plans.",
+    )
 
     linkedin_access_token: SecretStr = Field(default=SecretStr(""))
     linkedin_author_urn: str = Field(default="")

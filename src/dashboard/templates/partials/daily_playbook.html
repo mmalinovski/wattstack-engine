@@ -1,0 +1,79 @@
+<div class="panel-header">
+  <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+    <h2 id="playbook-heading">Today's Growth Playbook</h2>
+    <span class="pill {{ 'pill-amber' if playbook.is_publish_day else 'pill-blue' }}">
+      {{ playbook.weekday_name }} &middot; {{ playbook.theme }}
+    </span>
+    <span class="pill" id="playbook-progress" data-total="{{ playbook.steps|length }}">
+      0 / {{ playbook.steps|length }} done
+    </span>
+    <span class="pill">~{{ playbook.estimated_minutes }} min</span>
+  </div>
+  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+    <span id="playbook-tg-spinner" class="htmx-indicator">Sending to Telegram&hellip;</span>
+    <button
+      type="button"
+      class="btn btn-secondary btn-sm"
+      hx-post="/actions/send-playbook"
+      hx-target="#playbook-panel"
+      hx-swap="innerHTML"
+      hx-indicator="#playbook-tg-spinner"
+    >
+      Send to Telegram
+    </button>
+    <button
+      type="button"
+      class="btn btn-secondary btn-sm"
+      onclick="resetPlaybookChecks('{{ playbook.date_iso }}')"
+    >
+      Reset Checks
+    </button>
+  </div>
+</div>
+
+{% if playbook_feedback %}
+  <div class="banner {{ 'banner-ok' if playbook_feedback.kind == 'ok' else 'banner-warn' }}">
+    {{ playbook_feedback.message }}
+  </div>
+{% endif %}
+
+<div class="playbook-wrap" data-playbook-date="{{ playbook.date_iso }}">
+  <ul class="playbook-list">
+    {% for step in playbook.steps %}
+      <li class="playbook-item" data-step-id="{{ step.id }}">
+        <label class="playbook-check-label">
+          <input
+            type="checkbox"
+            class="playbook-checkbox"
+            data-step-id="{{ step.id }}"
+            onchange="togglePlaybookStep('{{ playbook.date_iso }}', '{{ step.id }}', this.checked)"
+          />
+          <span class="playbook-item-body">
+            <span class="playbook-item-top">
+              <span class="channel-badge channel-{{ step.channel|lower }}">{{ step.channel }}</span>
+              <strong class="playbook-step-title">{{ step.title }}</strong>
+            </span>
+            <span class="playbook-step-detail">{{ step.detail }}</span>
+          </span>
+        </label>
+        {% if step.links %}
+          <div class="playbook-step-links">
+            {% for link in step.links %}
+              <a
+                href="{{ link.url }}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-secondary btn-sm"
+              >
+                {{ link.label }} &#8599;
+              </a>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+  <div class="playbook-safety">
+    &#x1F6E1;&#xFE0F; {{ playbook.safety_note }}
+  </div>
+</div>

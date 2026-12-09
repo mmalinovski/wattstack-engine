@@ -1,0 +1,131 @@
+"""Tests for the Daily Megawatt Brief Growth Playbook (Telegram + Ops Desk)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+
+from src.config import Settings
+from src.dashboard.app import create_dashboard_app
+from src.publishers.playbook import (
+    build_daily_playbook,
+    format_playbook_telegram_html,
+    send_daily_playbook_telegram,
+)
+
+
+def _prague_dt(year: int, month: int, day: int, hour: int = 9) -> datetime:
+    return datetime(year, month, day, hour, 0, tzinfo=ZoneInfo("Europe/Prague"))
+
+
+def test_every_weekday_includes_x_linkedin_and_reddit() -> None:
+    """Every single day Mon–Sun must include X, LinkedIn, and Reddit steps."""
+    # 2026-12-07 is Monday through 2026-12-13 Sunday
+    for day in range(7, 14):
+        pb = build_daily_playbook(now=_prague_dt(2026, 12, day), slot="morning")
+        channels = {step.channel for step in pb.steps}
+        assert "X" in channels, f"Missing X on {pb.weekday_name}"
+        assert "LINKEDIN" in channels, f"Missing LinkedIn on {pb.weekday_name}"
+        assert "REDDIT" in channels, f"Missing Reddit on {pb.weekday_name}"
+
+        if pb.weekday_name in {"Monday", "Wednesday", "Friday"}:
+            assert pb.is_publish_day is True
+            assert "BEEHIIV" in channels
+        else:
+            assert pb.is_publish_day is False
+
+
+def test_publish_slot_includes_live_issue_and_all_channels() -> None:
+    issue = {
+        "publish_date": "2026-12-09",
+        "subject_line": "Paper Megawatts vs. 2038 Grid Reality",
+        "qa_score": 9.5,
+        "status": "draft",
+    }
+    pb = build_daily_playbook(
+        now=_prague_dt(2026, 12, 9, hour=12),
+        latest_issue=issue,
+        slot="publish",
+    )
+    rendered = format_playbook_telegram_html(pb)
+
+    assert "12:30 PUBLISH REMINDER" in rendered
+    assert "Paper Megawatts vs. 2038 Grid Reality" in rendered
+    assert "QA 9.5/10" in rendered
+    assert "[BEEHIIV]" in rendered
+    assert "[X]" in rendered
+    assert "[LINKEDIN]" in rendered
+    assert "[REDDIT]" in rendered
+    assert len(rendered) <= 4000
+
+
+@pytest.mark.asyncio
+async def test_send_daily_playbook_telegram_strips_tokens_and_sends_html() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["body"] = request.content.decode("utf-8")
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 42}})
+
+    cfg = Settings(
+        _env_file=None,
+        telegram_bot_token=SecretStr("123456:TEST_TOKEN\n"),
+        telegram_chat_id=" 9268079679 \n",
+    )
+    pb = build_daily_playbook(now=_prague_dt(2026, 12, 10), slot="morning", settings=cfg)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        res = await send_daily_playbook_telegram(pb, settings=cfg, http_client=client)
+
+    assert res["telegram"] == "sent"
+    assert captured["url"] == "https://api.telegram.org/bot123456:TEST_TOKEN/sendMessage"
+    assert '"parse_mode":"HTML"' in str(captured["body"]).replace(" ", "")
+
+
+@pytest.mark.asyncio
+async def test_send_daily_playbook_handles_failure_gracefully() -> None:
+    def failing_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="telegram outage")
+
+    cfg = Settings(
+        _env_file=None,
+        telegram_bot_token=SecretStr("123456:TEST_TOKEN"),
+        telegram_chat_id="9268079679",
+    )
+    pb = build_daily_playbook(now=_prague_dt(2026, 12, 10), slot="morning", settings=cfg)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(failing_handler)) as client:
+        res = await send_daily_playbook_telegram(pb, settings=cfg, http_client=client)
+
+    assert str(res["telegram"]).startswith("failed:")
+
+
+def test_dashboard_renders_playbook_panel_and_send_action() -> None:
+    cfg = Settings(
+        _env_file=None,
+        wattstack_env="development",
+        dashboard_auth_enabled=False,
+        dashboard_admin_emails="",
+        supabase_url="",
+        supabase_service_role_key=SecretStr(""),
+        telegram_bot_token=SecretStr(""),
+        telegram_chat_id="",
+    )
+    app = create_dashboard_app(settings=cfg)
+    client = TestClient(app)
+
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "Today&#39;s Growth Playbook" in resp.text or "Today's Growth Playbook" in resp.text
+    assert "Send to Telegram" in resp.text
+    assert "playbook-checkbox" in resp.text
+
+    post_resp = client.post("/actions/send-playbook")
+    assert post_resp.status_code == 200
+    assert "Telegram skipped" in post_resp.text
