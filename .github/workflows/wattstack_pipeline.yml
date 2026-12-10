@@ -2,10 +2,10 @@ name: WattStack Pipeline Cron
 
 on:
   schedule:
-    # Mon, Wed, Fri at 11:00 UTC (06:00 AM EST): full scout -> editorial -> chart -> publish/notify
-    - cron: "0 11 * * 1,3,5"
-    # Tue, Thu at 11:00 UTC (06:00 AM EST): scout-only ingestion so fast RSS items are never missed
-    - cron: "0 11 * * 2,4"
+    # Mon, Wed, Fri at 10:17 UTC (11:17 CET, off-peak minute avoids GitHub :00 cron delays)
+    - cron: "17 10 * * 1,3,5"
+    # Tue, Thu at 10:17 UTC (11:17 CET): scout-only ingestion so fast RSS items are never missed
+    - cron: "17 10 * * 2,4"
   workflow_dispatch:
     inputs:
       mode:
@@ -38,7 +38,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "mode=${{ inputs.mode }}" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event.schedule }}" = "0 11 * * 2,4" ]; then
+          elif [ "${{ github.event.schedule }}" = "17 10 * * 2,4" ]; then
             echo "mode=scout" >> "$GITHUB_OUTPUT"
           else
             echo "mode=full" >> "$GITHUB_OUTPUT"

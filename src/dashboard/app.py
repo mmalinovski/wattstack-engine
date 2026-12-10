@@ -8,8 +8,11 @@ Panels:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -33,7 +36,11 @@ from src.publishers.beehiiv import (
     attach_chart_url_in_markdown,
     create_beehiiv_scheduled_draft,
 )
-from src.publishers.playbook import build_daily_playbook, send_daily_playbook_telegram
+from src.publishers.playbook import (
+    PlaybookSlot,
+    build_daily_playbook,
+    send_daily_playbook_telegram,
+)
 from src.publishers.social import next_publish_slot_est
 from src.scouts.runner import run_scouts
 
@@ -333,6 +340,15 @@ def _issue_template_context(
     }
 
 
+def due_playbook_slot(now_local: datetime) -> PlaybookSlot | None:
+    """Return the playbook slot due at `now_local` (Europe/Prague), or None."""
+    if now_local.hour == 9 and now_local.minute == 0:
+        return "morning"
+    if now_local.weekday() in (0, 2, 4) and now_local.hour == 12 and now_local.minute == 30:
+        return "publish"
+    return None
+
+
 def create_dashboard_app(
     *,
     settings: Settings | None = None,
@@ -348,9 +364,72 @@ def create_dashboard_app(
     )
     templates.env.filters["friendly_date"] = format_friendly_date
 
-    app = FastAPI(title="WattStack Engine — Ops Dashboard", version="0.1.0")
+    has_telegram = bool(
+        cfg.telegram_bot_token.get_secret_value().strip() and str(cfg.telegram_chat_id or "").strip()
+    )
+    sent_playbook_slots: set[tuple[str, str]] = set()
+
+    async def _playbook_scheduler_loop() -> None:
+        try:
+            tz = ZoneInfo(cfg.playbook_timezone)
+        except Exception:
+            tz = ZoneInfo("Europe/Prague")
+        logger.info(
+            "Daily playbook scheduler started (tz=%s, morning=09:00 daily, publish=12:30 Mon/Wed/Fri)",
+            tz.key,
+        )
+        while True:
+            try:
+                now_local = datetime.now(tz)
+                slot = due_playbook_slot(now_local)
+                key = (now_local.date().isoformat(), slot) if slot else None
+                if slot and key and key not in sent_playbook_slots:
+                    sent_playbook_slots.add(key)
+                    # Keep dedup set bounded to recent days
+                    if len(sent_playbook_slots) > 30:
+                        sent_playbook_slots.clear()
+                        sent_playbook_slots.add(key)
+                    issue = await asyncio.to_thread(store.get_latest_issue)
+                    playbook = build_daily_playbook(
+                        now=now_local,
+                        latest_issue=issue,
+                        slot=slot,
+                        settings=cfg,
+                    )
+                    res = await send_daily_playbook_telegram(playbook, settings=cfg)
+                    logger.info(
+                        "Scheduled playbook fired (%s %s): %s",
+                        playbook.date_iso,
+                        slot,
+                        res,
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Playbook scheduler tick error (non-fatal): %s", exc)
+            await asyncio.sleep(30)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        task: asyncio.Task[None] | None = None
+        if cfg.playbook_scheduler_enabled and has_telegram:
+            task = asyncio.create_task(_playbook_scheduler_loop())
+            _app.state.playbook_scheduler_running = True
+        else:
+            _app.state.playbook_scheduler_running = False
+        try:
+            yield
+        finally:
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+            _app.state.playbook_scheduler_running = False
+
+    app = FastAPI(title="WattStack Engine — Ops Dashboard", version="0.1.0", lifespan=lifespan)
     app.state.store = store
     app.state.settings = cfg
+    app.state.playbook_scheduler_running = False
 
     public_paths = {"/health", "/login", "/logout"}
 
@@ -390,6 +469,9 @@ def create_dashboard_app(
             "auth_enabled": cfg.require_dashboard_auth,
             "supabase_configured": cfg.has_supabase,
             "gemini_configured": cfg.has_gemini,
+            "telegram_configured": has_telegram,
+            "playbook_scheduler_running": bool(app.state.playbook_scheduler_running),
+            "playbook_timezone": cfg.playbook_timezone,
         }
 
     @app.get("/login", response_class=HTMLResponse)

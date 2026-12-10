@@ -1,11 +1,9 @@
 name: Megawatt Brief Daily Playbook
 
+# Note: Exact-time daily 09:00 CET & Mon/Wed/Fri 12:30 CET Telegram pings run
+# inside the always-on Railway Ops Desk server (avoiding GitHub Actions' multi-hour
+# free-tier cron delays). Keep this workflow for manual on-demand triggers.
 on:
-  schedule:
-    # Every day at 08:00 UTC (09:00 CET): daily growth checklist (X, LinkedIn, Reddit + Mon/Wed/Fri publish plan)
-    - cron: "0 8 * * *"
-    # Mon, Wed, Fri at 11:30 UTC (12:30 CET): publish reminder right after the 11:00 UTC automated pipeline
-    - cron: "30 11 * * 1,3,5"
   workflow_dispatch:
     inputs:
       slot:

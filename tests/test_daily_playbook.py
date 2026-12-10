@@ -11,7 +11,12 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from src.config import Settings
-from src.dashboard.app import create_dashboard_app, format_friendly_date, format_timestamp_parts
+from src.dashboard.app import (
+    create_dashboard_app,
+    due_playbook_slot,
+    format_friendly_date,
+    format_timestamp_parts,
+)
 from src.publishers.playbook import (
     build_daily_playbook,
     format_playbook_telegram_html,
@@ -145,4 +150,20 @@ def test_friendly_cet_and_utc_timestamp_formatting() -> None:
     assert summer["utc"] == "11:00 UTC"
 
     assert format_friendly_date("2026-12-08") == "Tue, 08 Dec 2026"
+
+
+def test_due_playbook_slot_schedule_rules() -> None:
+    tz = ZoneInfo("Europe/Prague")
+    # Every day at 09:00 CET -> morning
+    assert due_playbook_slot(datetime(2026, 12, 10, 9, 0, tzinfo=tz)) == "morning"  # Thu
+    assert due_playbook_slot(datetime(2026, 12, 13, 9, 0, tzinfo=tz)) == "morning"  # Sun
+    assert due_playbook_slot(datetime(2026, 12, 10, 9, 1, tzinfo=tz)) is None
+
+    # Mon/Wed/Fri at 12:30 CET -> publish; Tue/Thu -> None
+    assert due_playbook_slot(datetime(2026, 12, 7, 12, 30, tzinfo=tz)) == "publish"  # Mon
+    assert due_playbook_slot(datetime(2026, 12, 9, 12, 30, tzinfo=tz)) == "publish"  # Wed
+    assert due_playbook_slot(datetime(2026, 12, 11, 12, 30, tzinfo=tz)) == "publish"  # Fri
+    assert due_playbook_slot(datetime(2026, 12, 10, 12, 30, tzinfo=tz)) is None  # Thu
+    assert due_playbook_slot(datetime(2026, 12, 8, 12, 30, tzinfo=tz)) is None  # Tue
+
 

@@ -112,6 +112,10 @@ class Settings(BaseSettings):
         default="Europe/Prague",
         description="IANA timezone used to render daily playbook dates and weekday plans.",
     )
+    playbook_scheduler_enabled: bool = Field(
+        default=True,
+        description="Run the exact-time 09:00 / 12:30 CET Telegram playbook scheduler inside the Ops Desk server.",
+    )
 
     linkedin_access_token: SecretStr = Field(default=SecretStr(""))
     linkedin_author_urn: str = Field(default="")
