@@ -203,6 +203,30 @@
       border: 1px dashed var(--border);
     }
 
+    .live-toast {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      z-index: 9999;
+      background: #064E3B;
+      color: #D1FAE5;
+      border: 1px solid rgba(16, 185, 129, 0.65);
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .live-toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
     main {
       max-width: 1320px;
       margin: 0 auto;
@@ -660,6 +684,63 @@
 
     document.addEventListener("DOMContentLoaded", applyPlaybookChecks);
     document.addEventListener("htmx:afterSwap", applyPlaybookChecks);
+
+    function showLiveToast(message) {
+      const toast = document.getElementById("live-toast");
+      if (!toast) return;
+      toast.textContent = message;
+      toast.classList.add("show");
+      clearTimeout(toast._hideTimer);
+      toast._hideTimer = setTimeout(() => toast.classList.remove("show"), 4500);
+    }
+
+    function initLiveOpsStream() {
+      if (!window.EventSource) return;
+      const pill = document.getElementById("live-sync-pill");
+      const es = new EventSource("/events/stream");
+
+      es.addEventListener("connected", () => {
+        if (pill) {
+          pill.textContent = "● Live Sync";
+          pill.classList.add("pill-ok");
+          pill.classList.remove("pill-amber");
+        }
+      });
+
+      es.addEventListener("issue_updated", () => {
+        if (window.htmx) {
+          window.htmx.ajax("GET", "/partials/issue?updated=1", {
+            target: "#issue-panel",
+            swap: "innerHTML",
+          });
+        }
+        showLiveToast("New issue received — preview & chart updated automatically!");
+      });
+
+      es.addEventListener("scrapers_updated", () => {
+        if (window.htmx) {
+          window.htmx.ajax("GET", "/partials/scrapers", {
+            target: "#scraper-table-wrap",
+            swap: "innerHTML",
+          });
+          window.htmx.ajax("GET", "/partials/events", {
+            target: "#events-table-wrap",
+            swap: "innerHTML",
+          });
+        }
+        showLiveToast("New scraper telemetry received — tables updated automatically!");
+      });
+
+      es.onerror = () => {
+        if (pill) {
+          pill.textContent = "○ Reconnecting…";
+          pill.classList.remove("pill-ok");
+          pill.classList.add("pill-amber");
+        }
+      };
+    }
+
+    document.addEventListener("DOMContentLoaded", initLiveOpsStream);
   </script>
 </head>
 <body>
@@ -670,6 +751,7 @@
       <span class="brand-sub">Ops Desk</span>
     </div>
     <div class="status-pills" style="align-items:center;">
+      <span class="pill" id="live-sync-pill">○ Connecting…</span>
       <span class="pill">{{ env }}</span>
       <span class="pill {{ 'pill-ok' if supabase_configured else '' }}">
         {{ "Supabase Live" if supabase_configured else "Local Preview Mode" }}
@@ -737,5 +819,6 @@
       </div>
     </section>
   </main>
+  <div id="live-toast" class="live-toast" role="status" aria-live="polite"></div>
 </body>
 </html>

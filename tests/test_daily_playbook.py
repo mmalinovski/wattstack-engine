@@ -141,6 +141,16 @@ def test_dashboard_renders_playbook_panel_and_send_action() -> None:
     assert trigger_resp.status_code == 200
     assert "GitHub trigger skipped" in trigger_resp.text
 
+    issue_partial = client.get("/partials/issue?updated=1")
+    assert issue_partial.status_code == 200
+    assert "updated automatically" in issue_partial.text
+
+    sse_resp = client.get("/events/stream?once=true")
+    assert sse_resp.status_code == 200
+    assert "text/event-stream" in sse_resp.headers["content-type"]
+    assert "event: connected" in sse_resp.text
+    assert "issue_key" in sse_resp.text
+
 
 def test_friendly_cet_and_utc_timestamp_formatting() -> None:
     winter = format_timestamp_parts("2026-12-08T22:12:17.978382+00:00")

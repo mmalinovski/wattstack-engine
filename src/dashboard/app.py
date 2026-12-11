@@ -9,6 +9,7 @@ Panels:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from collections.abc import AsyncIterator
@@ -19,7 +20,14 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
 
@@ -200,6 +208,33 @@ class DashboardStore:
             except Exception as exc:
                 logger.warning("Failed to fetch scored_events: %s", exc)
         return self._local_events[:limit]
+
+    def get_live_fingerprint(self) -> dict[str, str]:
+        """Lightweight change-detection keys for SSE live-refresh without flickering."""
+        issue = self.get_latest_issue()
+        issue_key = ""
+        if issue:
+            social = issue.get("social_posts_json") or {}
+            gen_at = social.get("generated_at", "") if isinstance(social, dict) else ""
+            issue_key = "|".join(
+                str(part or "")
+                for part in (
+                    issue.get("id"),
+                    issue.get("publish_date"),
+                    issue.get("status"),
+                    issue.get("qa_score"),
+                    issue.get("chart_path"),
+                    gen_at,
+                )
+            )
+        runs = self.list_scraper_runs(limit=1)
+        scrapers_key = ""
+        if runs:
+            top = runs[0]
+            scrapers_key = "|".join(
+                str(top.get(k) or "") for k in ("ran_at", "source_name", "status", "items_fetched")
+            )
+        return {"issue_key": issue_key, "scrapers_key": scrapers_key}
 
 
 _MD_RENDERER = MarkdownIt("commonmark", {"html": False, "breaks": True, "typographer": True})
@@ -653,6 +688,65 @@ def create_dashboard_app(
             request=request,
             name="partials/daily_playbook.html",
             context={"playbook": playbook, "playbook_feedback": feedback},
+        )
+
+    @app.get("/partials/issue", response_class=HTMLResponse)
+    async def partial_issue(request: Request, updated: int = 0) -> HTMLResponse:
+        issue = store.get_latest_issue()
+        feedback = (
+            {
+                "kind": "ok",
+                "message": "New issue data received — preview & chart updated automatically.",
+            }
+            if updated
+            else None
+        )
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/issue_preview.html",
+            context=_issue_template_context(issue, cfg, push_feedback=feedback),
+        )
+
+    @app.get("/events/stream")
+    async def events_stream(request: Request, once: bool = False) -> StreamingResponse:
+        """Server-Sent Events stream that pushes updates the moment new data arrives."""
+
+        async def _generator() -> AsyncIterator[str]:
+            last = await asyncio.to_thread(store.get_live_fingerprint)
+            yield f"event: connected\ndata: {json.dumps(last)}\n\n"
+            if once:
+                return
+            ticks = 0
+            while True:
+                if await request.is_disconnected():
+                    break
+                await asyncio.sleep(5)
+                if await request.is_disconnected():
+                    break
+                ticks += 1
+                try:
+                    current = await asyncio.to_thread(store.get_live_fingerprint)
+                except Exception as exc:
+                    logger.warning("SSE fingerprint poll failed (non-fatal): %s", exc)
+                    continue
+
+                if current["issue_key"] != last["issue_key"]:
+                    last["issue_key"] = current["issue_key"]
+                    yield f"event: issue_updated\ndata: {json.dumps(current)}\n\n"
+                if current["scrapers_key"] != last["scrapers_key"]:
+                    last["scrapers_key"] = current["scrapers_key"]
+                    yield f"event: scrapers_updated\ndata: {json.dumps(current)}\n\n"
+                elif ticks % 5 == 0:
+                    yield ": keepalive\n\n"
+
+        return StreamingResponse(
+            _generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
         )
 
     @app.get("/partials/scrapers", response_class=HTMLResponse)
