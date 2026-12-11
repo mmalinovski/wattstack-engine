@@ -640,9 +640,14 @@ def create_dashboard_app(
                 ),
             }
         else:
+            err_detail = str(res.get("error") or "").strip()
+            detail_suffix = f" — {err_detail}" if err_detail else ""
             feedback = {
                 "kind": "warn",
-                "message": f"GitHub trigger failed ({gh_status}). Check GITHUB_WORKFLOW_TOKEN permissions.",
+                "message": (
+                    f"GitHub trigger failed ({gh_status}{detail_suffix}). "
+                    "Check GITHUB_WORKFLOW_TOKEN (needs Actions: Read and write)."
+                ),
             }
         return templates.TemplateResponse(
             request=request,

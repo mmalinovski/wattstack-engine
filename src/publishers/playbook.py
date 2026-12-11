@@ -585,19 +585,33 @@ async def trigger_github_pipeline_workflow(
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
     }
-    payload = {
-        "ref": ref,
-        "inputs": {
-            "mode": mode,
-            "dry_run": "true" if dry_run else "false",
-        },
-    }
+    inputs: dict[str, str] = {"mode": mode}
+    if dry_run:
+        inputs["dry_run"] = "true"
+    payload = {"ref": ref, "inputs": inputs}
 
     owns_client = http_client is None
     client = http_client or httpx.AsyncClient(timeout=20.0)
     try:
         resp = await client.post(url, headers=headers, json=payload)
-        resp.raise_for_status()
+        if resp.status_code >= 400:
+            detail = ""
+            try:
+                body = resp.json()
+                if isinstance(body, dict) and body.get("message"):
+                    detail = str(body["message"])
+            except Exception:
+                detail = resp.text[:160].strip()
+            logger.warning(
+                "GitHub workflow_dispatch HTTP %s (non-fatal): %s",
+                resp.status_code,
+                detail,
+            )
+            return {
+                "github": f"failed: HTTP {resp.status_code}",
+                "status_code": resp.status_code,
+                "error": detail,
+            }
         return {
             "github": "dispatched",
             "mode": mode,
