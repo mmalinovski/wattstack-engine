@@ -114,7 +114,23 @@ class Settings(BaseSettings):
     )
     playbook_scheduler_enabled: bool = Field(
         default=True,
-        description="Run the exact-time 09:00 / 12:30 CET Telegram playbook scheduler inside the Ops Desk server.",
+        description="Run the exact-time 08:15 / 09:00 / 14:00 CET scheduler inside the Ops Desk server.",
+    )
+    github_workflow_token: SecretStr = Field(
+        default=SecretStr(""),
+        description="Fine-grained GitHub PAT (Actions:write) to trigger GitHub Actions via workflow_dispatch.",
+    )
+    github_repo: str = Field(
+        default="mmalinovski/wattstack-engine",
+        description="GitHub owner/repo for workflow_dispatch pipeline triggers.",
+    )
+    github_pipeline_workflow: str = Field(
+        default="wattstack_pipeline.yml",
+        description="GitHub Actions workflow filename for the WattStack pipeline.",
+    )
+    github_workflow_ref: str = Field(
+        default="main",
+        description="Git branch ref used when dispatching GitHub Actions workflows.",
     )
 
     linkedin_access_token: SecretStr = Field(default=SecretStr(""))

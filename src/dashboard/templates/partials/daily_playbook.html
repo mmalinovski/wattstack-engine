@@ -10,7 +10,18 @@
     <span class="pill">~{{ playbook.estimated_minutes }} min</span>
   </div>
   <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-    <span id="playbook-tg-spinner" class="htmx-indicator">Sending to Telegram&hellip;</span>
+    <span id="playbook-tg-spinner" class="htmx-indicator">Working&hellip;</span>
+    <button
+      type="button"
+      class="btn btn-sm"
+      hx-post="/actions/trigger-pipeline"
+      hx-target="#playbook-panel"
+      hx-swap="innerHTML"
+      hx-indicator="#playbook-tg-spinner"
+      title="Immediately starts the full GitHub Actions pipeline (fresh issue + chart in ~2-3 mins)"
+    >
+      Run Pipeline Now
+    </button>
     <button
       type="button"
       class="btn btn-secondary btn-sm"

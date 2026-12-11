@@ -13,6 +13,7 @@ from pydantic import SecretStr
 from src.config import Settings
 from src.dashboard.app import (
     create_dashboard_app,
+    due_pipeline_mode,
     due_playbook_slot,
     format_friendly_date,
     format_timestamp_parts,
@@ -21,6 +22,7 @@ from src.publishers.playbook import (
     build_daily_playbook,
     format_playbook_telegram_html,
     send_daily_playbook_telegram,
+    trigger_github_pipeline_workflow,
 )
 
 
@@ -59,7 +61,7 @@ def test_publish_slot_includes_live_issue_and_all_channels() -> None:
     )
     rendered = format_playbook_telegram_html(pb)
 
-    assert "12:30 PUBLISH REMINDER" in rendered
+    assert "14:00 TRANSATLANTIC LAUNCH NUDGE" in rendered
     assert "Paper Megawatts vs. 2038 Grid Reality" in rendered
     assert "QA 9.5/10" in rendered
     assert "[BEEHIIV]" in rendered
@@ -135,6 +137,10 @@ def test_dashboard_renders_playbook_panel_and_send_action() -> None:
     assert post_resp.status_code == 200
     assert "Telegram skipped" in post_resp.text
 
+    trigger_resp = client.post("/actions/trigger-pipeline")
+    assert trigger_resp.status_code == 200
+    assert "GitHub trigger skipped" in trigger_resp.text
+
 
 def test_friendly_cet_and_utc_timestamp_formatting() -> None:
     winter = format_timestamp_parts("2026-12-08T22:12:17.978382+00:00")
@@ -159,11 +165,63 @@ def test_due_playbook_slot_schedule_rules() -> None:
     assert due_playbook_slot(datetime(2026, 12, 13, 9, 0, tzinfo=tz)) == "morning"  # Sun
     assert due_playbook_slot(datetime(2026, 12, 10, 9, 1, tzinfo=tz)) is None
 
-    # Mon/Wed/Fri at 12:30 CET -> publish; Tue/Thu -> None
-    assert due_playbook_slot(datetime(2026, 12, 7, 12, 30, tzinfo=tz)) == "publish"  # Mon
-    assert due_playbook_slot(datetime(2026, 12, 9, 12, 30, tzinfo=tz)) == "publish"  # Wed
-    assert due_playbook_slot(datetime(2026, 12, 11, 12, 30, tzinfo=tz)) == "publish"  # Fri
-    assert due_playbook_slot(datetime(2026, 12, 10, 12, 30, tzinfo=tz)) is None  # Thu
-    assert due_playbook_slot(datetime(2026, 12, 8, 12, 30, tzinfo=tz)) is None  # Tue
+    # Mon/Wed/Fri at 14:00 CET -> publish; Tue/Thu -> None
+    assert due_playbook_slot(datetime(2026, 12, 7, 14, 0, tzinfo=tz)) == "publish"  # Mon
+    assert due_playbook_slot(datetime(2026, 12, 9, 14, 0, tzinfo=tz)) == "publish"  # Wed
+    assert due_playbook_slot(datetime(2026, 12, 11, 14, 0, tzinfo=tz)) == "publish"  # Fri
+    assert due_playbook_slot(datetime(2026, 12, 10, 14, 0, tzinfo=tz)) is None  # Thu
+    assert due_playbook_slot(datetime(2026, 12, 8, 14, 0, tzinfo=tz)) is None  # Tue
+
+
+def test_due_pipeline_mode_0815_cet() -> None:
+    tz = ZoneInfo("Europe/Prague")
+    # Mon/Wed/Fri 08:15 -> full
+    assert due_pipeline_mode(datetime(2026, 12, 7, 8, 15, tzinfo=tz)) == "full"
+    assert due_pipeline_mode(datetime(2026, 12, 9, 8, 15, tzinfo=tz)) == "full"
+    assert due_pipeline_mode(datetime(2026, 12, 11, 8, 15, tzinfo=tz)) == "full"
+    # Tue/Thu 08:15 -> scout
+    assert due_pipeline_mode(datetime(2026, 12, 8, 8, 15, tzinfo=tz)) == "scout"
+    assert due_pipeline_mode(datetime(2026, 12, 10, 8, 15, tzinfo=tz)) == "scout"
+    # Sat/Sun or other minute -> None
+    assert due_pipeline_mode(datetime(2026, 12, 12, 8, 15, tzinfo=tz)) is None
+    assert due_pipeline_mode(datetime(2026, 12, 13, 8, 15, tzinfo=tz)) is None
+    assert due_pipeline_mode(datetime(2026, 12, 11, 8, 16, tzinfo=tz)) is None
+
+
+@pytest.mark.asyncio
+async def test_trigger_github_pipeline_workflow_dispatches_and_handles_errors() -> None:
+    captured: dict[str, object] = {}
+
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["auth"] = request.headers.get("Authorization")
+        captured["body"] = request.content.decode("utf-8")
+        return httpx.Response(204)
+
+    cfg = Settings(
+        _env_file=None,
+        github_workflow_token=SecretStr("github_pat_test_123\n"),
+        github_repo="mmalinovski/wattstack-engine",
+        github_pipeline_workflow="wattstack_pipeline.yml",
+        github_workflow_ref="main",
+    )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(ok_handler)) as client:
+        res = await trigger_github_pipeline_workflow(mode="full", settings=cfg, http_client=client)
+
+    assert res["github"] == "dispatched"
+    assert (
+        captured["url"]
+        == "https://api.github.com/repos/mmalinovski/wattstack-engine/actions/workflows/wattstack_pipeline.yml/dispatches"
+    )
+    assert captured["auth"] == "Bearer github_pat_test_123"
+    assert '"mode":"full"' in str(captured["body"]).replace(" ", "")
+
+    def fail_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, text="forbidden")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(fail_handler)) as client:
+        err = await trigger_github_pipeline_workflow(mode="scout", settings=cfg, http_client=client)
+    assert str(err["github"]).startswith("failed:")
 
 

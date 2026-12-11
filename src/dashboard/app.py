@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -37,9 +37,11 @@ from src.publishers.beehiiv import (
     create_beehiiv_scheduled_draft,
 )
 from src.publishers.playbook import (
+    PipelineMode,
     PlaybookSlot,
     build_daily_playbook,
     send_daily_playbook_telegram,
+    trigger_github_pipeline_workflow,
 )
 from src.publishers.social import next_publish_slot_est
 from src.scouts.runner import run_scouts
@@ -341,11 +343,21 @@ def _issue_template_context(
 
 
 def due_playbook_slot(now_local: datetime) -> PlaybookSlot | None:
-    """Return the playbook slot due at `now_local` (Europe/Prague), or None."""
+    """Return the Telegram playbook slot due at `now_local` (Europe/Prague), or None."""
     if now_local.hour == 9 and now_local.minute == 0:
         return "morning"
-    if now_local.weekday() in (0, 2, 4) and now_local.hour == 12 and now_local.minute == 30:
+    if now_local.weekday() in (0, 2, 4) and now_local.hour == 14 and now_local.minute == 0:
         return "publish"
+    return None
+
+
+def due_pipeline_mode(now_local: datetime) -> Literal["full", "scout"] | None:
+    """Return the GitHub Actions pipeline mode due at `now_local` (08:15 CET weekdays)."""
+    if now_local.hour == 8 and now_local.minute == 15:
+        if now_local.weekday() in (0, 2, 4):  # Mon, Wed, Fri
+            return "full"
+        if now_local.weekday() in (1, 3):  # Tue, Thu
+            return "scout"
     return None
 
 
@@ -367,7 +379,19 @@ def create_dashboard_app(
     has_telegram = bool(
         cfg.telegram_bot_token.get_secret_value().strip() and str(cfg.telegram_chat_id or "").strip()
     )
-    sent_playbook_slots: set[tuple[str, str]] = set()
+    has_github_trigger = bool(
+        cfg.github_workflow_token.get_secret_value().strip() and cfg.github_repo.strip()
+    )
+    fired_events: set[tuple[str, str]] = set()
+
+    def _record_fired(key: tuple[str, str]) -> bool:
+        if key in fired_events:
+            return False
+        fired_events.add(key)
+        if len(fired_events) > 60:
+            fired_events.clear()
+            fired_events.add(key)
+        return True
 
     async def _playbook_scheduler_loop() -> None:
         try:
@@ -375,20 +399,35 @@ def create_dashboard_app(
         except Exception:
             tz = ZoneInfo("Europe/Prague")
         logger.info(
-            "Daily playbook scheduler started (tz=%s, morning=09:00 daily, publish=12:30 Mon/Wed/Fri)",
+            "Ops scheduler started (tz=%s, pipeline=08:15 Mon-Fri [%s], "
+            "morning=09:00 daily, launch=14:00 Mon/Wed/Fri [%s])",
             tz.key,
+            "ON" if has_github_trigger else "OFF",
+            "ON" if has_telegram else "OFF",
         )
         while True:
             try:
                 now_local = datetime.now(tz)
+                date_iso = now_local.date().isoformat()
+
+                # 1. Exact-time 08:15 CET GitHub Actions workflow_dispatch trigger
+                pipeline_mode: PipelineMode | None = due_pipeline_mode(now_local)
+                if pipeline_mode and has_github_trigger and _record_fired((date_iso, f"pipeline:{pipeline_mode}")):
+                    dispatch_res = await trigger_github_pipeline_workflow(
+                        mode=pipeline_mode,
+                        dry_run=False,
+                        settings=cfg,
+                    )
+                    logger.info(
+                        "Scheduled GitHub workflow_dispatch fired (%s mode=%s): %s",
+                        date_iso,
+                        pipeline_mode,
+                        dispatch_res,
+                    )
+
+                # 2. Exact-time 09:00 CET daily & 14:00 CET Mon/Wed/Fri Telegram playbook
                 slot = due_playbook_slot(now_local)
-                key = (now_local.date().isoformat(), slot) if slot else None
-                if slot and key and key not in sent_playbook_slots:
-                    sent_playbook_slots.add(key)
-                    # Keep dedup set bounded to recent days
-                    if len(sent_playbook_slots) > 30:
-                        sent_playbook_slots.clear()
-                        sent_playbook_slots.add(key)
+                if slot and has_telegram and _record_fired((date_iso, f"playbook:{slot}")):
                     issue = await asyncio.to_thread(store.get_latest_issue)
                     playbook = build_daily_playbook(
                         now=now_local,
@@ -406,13 +445,13 @@ def create_dashboard_app(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                logger.warning("Playbook scheduler tick error (non-fatal): %s", exc)
+                logger.warning("Ops scheduler tick error (non-fatal): %s", exc)
             await asyncio.sleep(30)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         task: asyncio.Task[None] | None = None
-        if cfg.playbook_scheduler_enabled and has_telegram:
+        if cfg.playbook_scheduler_enabled and (has_telegram or has_github_trigger):
             task = asyncio.create_task(_playbook_scheduler_loop())
             _app.state.playbook_scheduler_running = True
         else:
@@ -470,6 +509,7 @@ def create_dashboard_app(
             "supabase_configured": cfg.has_supabase,
             "gemini_configured": cfg.has_gemini,
             "telegram_configured": has_telegram,
+            "github_pipeline_trigger_configured": has_github_trigger,
             "playbook_scheduler_running": bool(app.state.playbook_scheduler_running),
             "playbook_timezone": cfg.playbook_timezone,
         }
@@ -570,6 +610,39 @@ def create_dashboard_app(
             feedback = {
                 "kind": "warn",
                 "message": f"Telegram send failed ({tg_status}). Check bot token and chat ID.",
+            }
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/daily_playbook.html",
+            context={"playbook": playbook, "playbook_feedback": feedback},
+        )
+
+    @app.post("/actions/trigger-pipeline", response_class=HTMLResponse)
+    async def action_trigger_pipeline(request: Request) -> HTMLResponse:
+        issue = store.get_latest_issue()
+        playbook = build_daily_playbook(latest_issue=issue, slot="morning", settings=cfg)
+        res = await trigger_github_pipeline_workflow(mode="full", dry_run=False, settings=cfg)
+        gh_status = str(res.get("github") or "")
+        if gh_status == "dispatched":
+            feedback = {
+                "kind": "ok",
+                "message": (
+                    f"Triggered full GitHub Actions pipeline ({cfg.github_pipeline_workflow}). "
+                    "Fresh draft + chart will land in ~2–3 minutes!"
+                ),
+            }
+        elif gh_status == "skipped":
+            feedback = {
+                "kind": "warn",
+                "message": (
+                    "GitHub trigger skipped: set GITHUB_WORKFLOW_TOKEN in Railway Variables "
+                    "(fine-grained PAT with Actions: Read and write)."
+                ),
+            }
+        else:
+            feedback = {
+                "kind": "warn",
+                "message": f"GitHub trigger failed ({gh_status}). Check GITHUB_WORKFLOW_TOKEN permissions.",
             }
         return templates.TemplateResponse(
             request=request,

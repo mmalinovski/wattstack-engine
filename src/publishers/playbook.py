@@ -121,10 +121,10 @@ def build_daily_playbook(
             PlaybookStep(
                 id="publish-beehiiv",
                 channel="BEEHIIV",
-                title="Review & publish today's Megawatt Brief issue",
+                title="Verify today's Megawatt Brief issue is live on Beehiiv",
                 detail=(
-                    "Open Ops Desk, check the latest draft + chart, click 'Copy for Beehiiv', "
-                    "and publish on Beehiiv before the peak 14:00–16:00 CET US+EU window."
+                    "If you haven't published or scheduled today's draft yet, open Ops Desk, "
+                    "click 'Copy for Beehiiv', and hit Publish now (peak US+EU overlap window!)."
                 ),
                 links=(
                     ActionLink("Open Ops Desk", ops_url),
@@ -134,10 +134,10 @@ def build_daily_playbook(
             PlaybookStep(
                 id="publish-x-thread",
                 channel="X",
-                title="Post 3-tweet Chart Thread on @MegawattBrief",
+                title="Drop 3-tweet Chart Thread on @MegawattBrief (US East awake!)",
                 detail=(
-                    "Attach the 1200x675 PNG chart to Tweet #1 (0 URLs in Tweet #1), "
-                    "add verified US vs. EU bullets in Tweet #2, and link your live Beehiiv post in Tweet #3."
+                    "14:00 CET = 08:00 AM US East / 13:00 UK. Attach the 1200x675 PNG chart to Tweet #1 "
+                    "(0 URLs in Tweet #1), verified US vs. EU bullets in Tweet #2, and live Beehiiv link in Tweet #3."
                 ),
                 links=(
                     ActionLink("X Sniper #1 (Top Voices)", X_SNIPER_VOICES_URL),
@@ -160,12 +160,12 @@ def build_daily_playbook(
                 title="10-min engagement sprint (X + LinkedIn + Reddit)",
                 detail=(
                     "Drop 3 sharp data replies on X (<260 chars, 0 links), 2 comments on LinkedIn energy posts, "
-                    "and 2 link-free comments on fresh <24h Reddit threads."
+                    "and 1–2 casual comments on fresh Reddit threads."
                 ),
                 links=(
                     ActionLink("X AI Power", X_SNIPER_AI_POWER_URL),
-                    ActionLink("r/energy Top", REDDIT_ENERGY_TOP_URL),
                     ActionLink("r/datacenter", REDDIT_DATACENTER_HOT_URL),
+                    ActionLink("r/energy Top", REDDIT_ENERGY_TOP_URL),
                 ),
             ),
         )
@@ -174,8 +174,8 @@ def build_daily_playbook(
             weekday_name=weekday_name,
             slot="publish",
             is_publish_day=True,
-            theme="PUBLISH & DISTRIBUTE SPRINT",
-            estimated_minutes=20,
+            theme="14:00 TRANSATLANTIC SOCIAL LAUNCH",
+            estimated_minutes=15,
             steps=steps,
             latest_issue_summary=issue_summary,
             latest_issue_status=issue_status,
@@ -188,7 +188,7 @@ def build_daily_playbook(
     # Morning daily checklist — every day covers X, LinkedIn, and Reddit!
     if is_publish_day:
         day_bonus = {
-            0: "Check scraper health & review weekend filings ahead of Monday's 12:00 CET run.",
+            0: "Check scraper health & review weekend filings in Ops Desk.",
             2: "Check Monday's open rate in Beehiiv (target 45%+) before publishing today's issue.",
             4: "Review weekly subscriber growth & top-performing chart before the weekend.",
         }[weekday_idx]
@@ -196,10 +196,10 @@ def build_daily_playbook(
             PlaybookStep(
                 id="beehiiv-publish",
                 channel="BEEHIIV",
-                title="12:30 CET: Publish today's automated issue on Beehiiv",
+                title="Morning coffee (5 min): Review & schedule/publish today's fresh issue",
                 detail=(
-                    "Pipeline runs at 12:00 CET. Wait for the 12:30 CET publish ping, "
-                    "then Copy for Beehiiv from Ops Desk and publish."
+                    "Today's automated draft ran at 08:15 CET and is waiting in Ops Desk. "
+                    "Click 'Copy for Beehiiv', paste into Beehiiv, and publish now or schedule for 13:00 CET."
                 ),
                 links=(
                     ActionLink("Open Ops Desk", ops_url),
@@ -209,10 +209,10 @@ def build_daily_playbook(
             PlaybookStep(
                 id="x-daily",
                 channel="X",
-                title="Post Chart Thread + 3–5 sniper replies on @MegawattBrief",
+                title="14:00 CET: Post Chart Thread + 3–5 sniper replies on @MegawattBrief",
                 detail=(
-                    "Post today's 3-tweet chart thread (PNG in Tweet #1, link in Tweet #3) "
-                    "and leave 3–5 data-drop replies (<260 chars, 0 links) on Top Voices / AI Power feeds."
+                    "At 14:00 CET (US East 08:00 AM), post today's 3-tweet chart thread (PNG in Tweet #1, "
+                    "link in Tweet #3) and leave 3–5 data-drop replies (<260 chars, 0 links)."
                 ),
                 links=(
                     ActionLink("X Top Voices", X_SNIPER_VOICES_URL),
@@ -232,14 +232,14 @@ def build_daily_playbook(
             PlaybookStep(
                 id="reddit-daily",
                 channel="REDDIT",
-                title="Leave 2–3 link-free data comments on Reddit (<24h posts)",
+                title="Leave 1–2 casual, link-free comments on Reddit (<24h posts)",
                 detail=(
-                    "Target r/energy & r/datacenter posts with 30–300+ upvotes and <24h age. "
-                    "Drop one verified US/EU grid stat; let your [M] avatar & profile bio convert readers."
+                    "Keep daily karma climbing cleanly on r/datacenter (or r/energy once past 7d & 20 karma). "
+                    "Keep comments natural, short, and 100% link-free."
                 ),
                 links=(
-                    ActionLink("r/energy Top", REDDIT_ENERGY_TOP_URL),
                     ActionLink("r/datacenter", REDDIT_DATACENTER_HOT_URL),
+                    ActionLink("r/energy Top", REDDIT_ENERGY_TOP_URL),
                 ),
             ),
             PlaybookStep(
@@ -253,8 +253,8 @@ def build_daily_playbook(
                 ),
             ),
         )
-        theme = "PUBLISH + MULTI-CHANNEL DISTRIBUTION"
-        minutes = 25
+        theme = "MORNING PUBLISH + 14:00 SOCIAL LAUNCH"
+        minutes = 20
     elif weekday_idx == 1:  # Tuesday
         steps = (
             PlaybookStep(
@@ -484,7 +484,11 @@ def build_daily_playbook(
 def format_playbook_telegram_html(playbook: DailyPlaybook) -> str:
     """Format a DailyPlaybook as compact, clickable Telegram HTML (<4096 chars)."""
     icon = "🚀" if playbook.slot == "publish" else "⚡"
-    slot_label = "12:30 PUBLISH REMINDER" if playbook.slot == "publish" else "DAILY GROWTH PLAYBOOK"
+    slot_label = (
+        "14:00 TRANSATLANTIC LAUNCH NUDGE"
+        if playbook.slot == "publish"
+        else "DAILY GROWTH PLAYBOOK"
+    )
 
     lines: list[str] = [
         f"{icon} <b>MEGAWATT BRIEF — {html.escape(slot_label)}</b>",
@@ -550,6 +554,60 @@ async def send_daily_playbook_telegram(
     except Exception as exc:
         logger.warning("Daily playbook Telegram send failed (non-fatal): %s", exc)
         return {"telegram": f"failed: {type(exc).__name__}", "error": str(exc)}
+    finally:
+        if owns_client:
+            await client.aclose()
+
+
+PipelineMode = Literal["full", "scout", "editorial"]
+
+
+async def trigger_github_pipeline_workflow(
+    *,
+    mode: PipelineMode = "full",
+    dry_run: bool = False,
+    settings: Settings | None = None,
+    http_client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Trigger `wattstack_pipeline.yml` via GitHub Actions `workflow_dispatch` (starts in ~3s)."""
+    cfg = settings or get_settings()
+    token = cfg.github_workflow_token.get_secret_value().strip()
+    repo = cfg.github_repo.strip()
+    workflow = cfg.github_pipeline_workflow.strip()
+    ref = cfg.github_workflow_ref.strip() or "main"
+
+    if not token or not repo or not workflow:
+        return {"github": "skipped", "reason": "missing_github_workflow_token"}
+
+    url = f"https://api.github.com/repos/{repo}/actions/workflows/{workflow}/dispatches"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    payload = {
+        "ref": ref,
+        "inputs": {
+            "mode": mode,
+            "dry_run": "true" if dry_run else "false",
+        },
+    }
+
+    owns_client = http_client is None
+    client = http_client or httpx.AsyncClient(timeout=20.0)
+    try:
+        resp = await client.post(url, headers=headers, json=payload)
+        resp.raise_for_status()
+        return {
+            "github": "dispatched",
+            "mode": mode,
+            "repo": repo,
+            "workflow": workflow,
+            "status_code": resp.status_code,
+        }
+    except Exception as exc:
+        logger.warning("GitHub workflow_dispatch failed (non-fatal): %s", exc)
+        return {"github": f"failed: {type(exc).__name__}", "error": str(exc)}
     finally:
         if owns_client:
             await client.aclose()
