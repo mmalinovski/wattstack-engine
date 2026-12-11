@@ -22,6 +22,7 @@ from src.scouts.base import (
     parse_rfc_or_iso_date,
     strip_html,
 )
+from src.scouts.us_feeds import _DailyTradeRssScout
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +111,7 @@ class EuTedScout(BaseScout):
     ted_query = "classification-cpv IN (31170000 31210000 31440000 45232220 45232221)"
 
     async def fetch(self, client: httpx.AsyncClient) -> list[ScoutSignal]:
-        since = (datetime.now(UTC) - timedelta(days=45)).strftime("%Y%m%d")
+        since = (datetime.now(UTC) - timedelta(days=7)).strftime("%Y%m%d")
         payload = {
             "query": f"{self.ted_query} AND publication-date >= {since}",
             "fields": [
@@ -434,7 +435,19 @@ class RteFranceScout(_FirecrawlTsoBaseScout):
     page_urls = ("https://www.rte-france.com/actualites",)
 
 
+class EnergyStorageNewsScout(_DailyTradeRssScout):
+    """Energy-Storage.news daily RSS — US, UK & EU utility-scale BESS deals & MW/MWh financings."""
+
+    source_name = "energy_storage_news"
+    region: SignalRegion = "EU"
+    auto_detect_region = True
+    require_us_or_eu = True
+    max_articles = 6
+    rss_url = "https://www.energy-storage.news/feed/"
+
+
 EU_SCOUTS: list[type[BaseScout]] = [
+    EnergyStorageNewsScout,
     NesoTecQueueScout,
     EuTedScout,
     EntsoeScout,

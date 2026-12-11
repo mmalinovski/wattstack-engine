@@ -602,8 +602,290 @@ class ErcotFirecrawlScout(BaseScout):
         return signals
 
 
+TRADE_POWER_KEYWORDS: tuple[str, ...] = (
+    "data center",
+    "data centre",
+    "hyperscal",
+    "megawatt",
+    "gigawatt",
+    " mw",
+    " gw",
+    "mwh",
+    "gwh",
+    "bess",
+    "battery storage",
+    "energy storage",
+    "interconnection",
+    "grid queue",
+    "substation",
+    "transformer",
+    "transmission",
+    "pjm",
+    "ercot",
+    "ferc",
+    "miso",
+    "caiso",
+    "spp",
+    "iso-ne",
+    "nyiso",
+    "capacity auction",
+    "capacity market",
+    "utility capex",
+    "grid upgrade",
+    "gas turbine",
+    "nuclear",
+    "smr",
+    "hvdc",
+    "curtailment",
+    "tariff",
+    "large load",
+)
+
+EU_LOCATION_HINTS: tuple[str, ...] = (
+    " uk ",
+    "u.k.",
+    "britain",
+    "british",
+    "london",
+    "england",
+    "scotland",
+    "scottish",
+    "wales",
+    "ireland",
+    "irish",
+    "dublin",
+    "germany",
+    "german",
+    "frankfurt",
+    "berlin",
+    "netherlands",
+    "dutch",
+    "amsterdam",
+    "france",
+    "french",
+    "paris",
+    "spain",
+    "spanish",
+    "madrid",
+    "italy",
+    "italian",
+    "milan",
+    "sweden",
+    "swedish",
+    "norway",
+    "norwegian",
+    "denmark",
+    "danish",
+    "finland",
+    "finnish",
+    "greece",
+    "greek",
+    "poland",
+    "polish",
+    "belgium",
+    "belgian",
+    "austria",
+    "austrian",
+    "czech",
+    "romania",
+    "portugal",
+    "switzerland",
+    "europe",
+    "european",
+    " eu ",
+    "neso",
+    "ofgem",
+    "tennet",
+    "eirgrid",
+    "bnetza",
+    "entso-e",
+    " rte ",
+)
+
+US_LOCATION_HINTS: tuple[str, ...] = (
+    "u.s.",
+    " us ",
+    "us$",
+    "united states",
+    "texas",
+    "ercot",
+    "pjm",
+    "ferc",
+    "caiso",
+    "miso",
+    "iso-ne",
+    "nyiso",
+    "virginia",
+    "arizona",
+    "california",
+    "ohio",
+    "pennsylvania",
+    "indiana",
+    "georgia",
+    "new york",
+    "new mexico",
+    "nevada",
+    "wyoming",
+    "north carolina",
+    "illinois",
+    "michigan",
+    "oregon",
+    "utah",
+    "oklahoma",
+    "nextera",
+    " doe ",
+)
+
+
+def detect_transatlantic_region(
+    text: str,
+    default_region: SignalRegion | None,
+) -> SignalRegion | None:
+    """Infer US vs EU region for transatlantic feeds; returns None if neither matches and no default."""
+    lowered = f" {text.lower()} "
+    has_eu = any(hint in lowered for hint in EU_LOCATION_HINTS)
+    has_us = any(hint in lowered for hint in US_LOCATION_HINTS)
+    if has_eu and not has_us:
+        return "EU"
+    if has_us and not has_eu:
+        return "US"
+    if has_eu and has_us:
+        return default_region or "EU"
+    return default_region
+
+
+class _DailyTradeRssScout(BaseScout):
+    """Shared free daily RSS scout with niche keyword filtering and concurrent excerpt fetch."""
+
+    is_free_api = True
+    rss_url: str = ""
+    auto_detect_region: bool = False
+    require_us_or_eu: bool = False
+    max_articles: int = 5
+    keywords: tuple[str, ...] = TRADE_POWER_KEYWORDS
+    exclude_keywords: tuple[str, ...] = (
+        "podcast",
+        "webinar",
+        "sponsored",
+        "opinion:",
+        "ev charger",
+        "electric car",
+        "heat pump",
+        "rooftop solar",
+    )
+
+    async def fetch(self, client: httpx.AsyncClient) -> list[ScoutSignal]:
+        resp = await client.get(
+            self.rss_url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; MegawattBriefBot/1.0)"},
+            follow_redirects=True,
+            timeout=20.0,
+        )
+        resp.raise_for_status()
+        parsed = feedparser.parse(resp.text)
+
+        matched: list[tuple[str, str, str, Any, SignalRegion]] = []
+        seen_urls: set[str] = set()
+        for entry in parsed.entries:
+            title = strip_html(entry.get("title") or "")
+            link = (entry.get("link") or "").strip()
+            summary = strip_html(entry.get("summary") or entry.get("description") or "")
+            if not title or not link or link in seen_urls:
+                continue
+            combined = f"{title} {summary}".lower()
+            if any(ex in combined for ex in self.exclude_keywords):
+                continue
+            if not any(kw in combined for kw in self.keywords):
+                continue
+            if self.require_us_or_eu:
+                detected = detect_transatlantic_region(f"{title} {summary}", default_region=None)
+                if detected is None:
+                    continue
+                sig_region = detected
+            elif self.auto_detect_region:
+                sig_region = detect_transatlantic_region(f"{title} {summary}", self.region) or self.region
+            else:
+                sig_region = self.region
+            seen_urls.add(link)
+            matched.append((title, summary, link, entry.get("published") or entry.get("updated"), sig_region))
+
+        top = matched[: self.max_articles]
+        excerpts = list(
+            await asyncio.gather(*[fetch_article_excerpt(link, client) for _, _, link, _, _ in top])
+        )
+        signals: list[ScoutSignal] = []
+        for (title, summary, link, pub_raw, sig_region), excerpt in zip(top, excerpts, strict=False):
+            body = f"{title}\n\n{excerpt or summary}".strip()
+            signals.append(
+                ScoutSignal(
+                    source_name=self.source_name,
+                    region=sig_region,
+                    original_language="en",
+                    raw_url=link,
+                    title=title,
+                    raw_text=body[:3500],
+                    scraped_at=parse_rfc_or_iso_date(pub_raw),
+                )
+            )
+        return signals
+
+
+class UtilityDiveScout(_DailyTradeRssScout):
+    """Utility Dive daily RSS — US FERC, PJM, ERCOT, utility CapEx & data center tariffs."""
+
+    source_name = "utility_dive_us"
+    region: SignalRegion = "US"
+    rss_url = "https://www.utilitydive.com/feeds/news/"
+
+
+class DataCenterDynamicsScout(_DailyTradeRssScout):
+    """Data Center Dynamics RSS — US & EU hyperscale MW campuses, power & substations."""
+
+    source_name = "datacenter_dynamics"
+    region: SignalRegion = "US"
+    auto_detect_region = True
+    require_us_or_eu = True
+    rss_url = "https://www.datacenterdynamics.com/en/rss/"
+    keywords = (
+        "mw",
+        "gw",
+        "power",
+        "grid",
+        "substation",
+        "battery",
+        "bess",
+        "nuclear",
+        "gas",
+        "turbine",
+        "utility",
+        "energy",
+        "interconnection",
+        "ercot",
+        "pjm",
+        "neso",
+        "tennet",
+        "eirgrid",
+        "transformer",
+        "billion",
+        "million",
+        "data center",
+        "data centre",
+    )
+
+
+class CanaryMediaScout(_DailyTradeRssScout):
+    """Canary Media daily RSS — US grid modernization, BESS, transmission & large load."""
+
+    source_name = "canary_media_us"
+    region: SignalRegion = "US"
+    rss_url = "https://www.canarymedia.com/rss.rss"
+
+
 US_SCOUTS: list[type[BaseScout]] = [
     EiaTodayInEnergyScout,
+    UtilityDiveScout,
+    DataCenterDynamicsScout,
+    CanaryMediaScout,
     FercScout,
     SecEdgarScout,
     PjmFirecrawlScout,

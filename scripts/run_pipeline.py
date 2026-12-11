@@ -44,26 +44,51 @@ def _load_recent_raw_signals(
     settings: Settings,
     *,
     lookback_hours: int = 72,
-    limit: int = 40,
+    fallback_lookback_hours: int = 336,
+    limit: int = 50,
     include_used: bool = False,
 ) -> list[dict[str, Any]]:
     sb = get_supabase_client(settings)
-    cutoff = (datetime.now(UTC) - timedelta(hours=lookback_hours)).isoformat()
-    resp = (
-        sb.table("raw_signals")
-        .select("id,source_name,region,original_language,raw_url,title,raw_text,scraped_at")
-        .gte("scraped_at", cutoff)
-        .order("scraped_at", desc=True)
-        .limit(limit)
-        .execute()
-    )
-    rows = list(resp.data or [])
+
+    def _query_window(hours: int, row_limit: int) -> list[dict[str, Any]]:
+        cutoff = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
+        resp = (
+            sb.table("raw_signals")
+            .select("id,source_name,region,original_language,raw_url,title,raw_text,scraped_at")
+            .gte("scraped_at", cutoff)
+            .order("scraped_at", desc=True)
+            .limit(row_limit)
+            .execute()
+        )
+        return list(resp.data or [])
+
+    rows = _query_window(lookback_hours, limit)
     if include_used:
         return rows
+
     used_ids = list_used_signal_ids(client=sb, settings=settings)
     fresh = [r for r in rows if str(r.get("id", "")) not in used_ids]
+
+    # If the 72h window lacks balanced US+EU volume, widen to 14 days (unused signals only)
+    us_fresh = sum(1 for r in fresh if str(r.get("region", "")).upper() == "US")
+    eu_fresh = sum(1 for r in fresh if str(r.get("region", "")).upper() == "EU")
+    if len(fresh) < 12 or us_fresh < 3 or eu_fresh < 3:
+        wider_rows = _query_window(fallback_lookback_hours, max(limit, 80))
+        wider_fresh = [r for r in wider_rows if str(r.get("id", "")) not in used_ids]
+        if len(wider_fresh) > len(fresh):
+            logger.info(
+                "Widened signal window from %dh (%d fresh: %d US, %d EU) to %dh (%d fresh)",
+                lookback_hours,
+                len(fresh),
+                us_fresh,
+                eu_fresh,
+                fallback_lookback_hours,
+                len(wider_fresh),
+            )
+            fresh = wider_fresh
+
     if fresh:
-        return fresh
+        return fresh[:limit]
     logger.info("All recent signals were previously used; falling back to latest window.")
     return rows
 

@@ -383,3 +383,71 @@ async def test_eia_and_neso_tec_queue_scouts_extract_hard_power_metrics() -> Non
     assert len(neso_signals) == 1
     assert "500 MW" in neso_signals[0].title
     assert neso_signals[0].region == "EU"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_daily_trade_rss_scouts_filter_and_detect_region() -> None:
+    from src.scouts.eu_feeds import EnergyStorageNewsScout
+    from src.scouts.us_feeds import DataCenterDynamicsScout, detect_transatlantic_region
+
+    assert detect_transatlantic_region("UK NESO awards 800 MW BESS deal", "US") == "EU"
+    assert detect_transatlantic_region("ERCOT approves 600 MW Texas data center", "EU") == "US"
+    # Ensure 'campus' does not false-match 'us'
+    assert detect_transatlantic_region("CDC plans 480MW data center campus in Melbourne, Australia", None) is None
+
+    bess_rss = """<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>ESN</title>
+      <item>
+        <title>Germany secures 400 MW / 800 MWh utility-scale BESS project near Frankfurt</title>
+        <link>https://www.energy-storage.news/germany-400mw-bess/</link>
+        <description>TenneT grid connection confirmed for 2027.</description>
+      </item>
+      <item>
+        <title>Sponsored Webinar: How to market rooftop solar</title>
+        <link>https://www.energy-storage.news/sponsored-webinar/</link>
+        <description>Join our podcast.</description>
+      </item>
+    </channel></rss>"""
+    respx.get("https://www.energy-storage.news/feed/").mock(
+        return_value=httpx.Response(200, text=bess_rss)
+    )
+    respx.get("https://www.energy-storage.news/germany-400mw-bess/").mock(
+        return_value=httpx.Response(
+            200,
+            headers={"content-type": "text/html"},
+            text="<article><p>400 MW / 800 MWh BESS reaches financial close in Germany.</p></article>",
+        )
+    )
+
+    esn = EnergyStorageNewsScout(Settings(_env_file=None))
+    async with esn.build_http_client() as client:
+        sigs = await esn.fetch(client)
+    assert len(sigs) == 1
+    assert sigs[0].region == "EU"
+    assert "800 MWh" in sigs[0].raw_text
+
+    dcd_rss = """<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>DCD</title>
+      <item>
+        <title>Hyperscaler signs 500 MW power deal for London UK AI data center</title>
+        <link>https://www.datacenterdynamics.com/en/news/london-500mw/</link>
+        <description>National Grid substation upgrade planned.</description>
+      </item>
+    </channel></rss>"""
+    respx.get("https://www.datacenterdynamics.com/en/rss/").mock(
+        return_value=httpx.Response(200, text=dcd_rss)
+    )
+    respx.get("https://www.datacenterdynamics.com/en/news/london-500mw/").mock(
+        return_value=httpx.Response(
+            200,
+            headers={"content-type": "text/html"},
+            text="<article><p>500 MW AI data center substation in West London.</p></article>",
+        )
+    )
+
+    dcd = DataCenterDynamicsScout(Settings(_env_file=None))
+    async with dcd.build_http_client() as client:
+        dcd_sigs = await dcd.fetch(client)
+    assert len(dcd_sigs) == 1
+    assert dcd_sigs[0].region == "EU"
