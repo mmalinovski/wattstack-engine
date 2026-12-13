@@ -143,7 +143,7 @@ def create_battery_passport_router(
             gtin=gtin,
             serial=serial,
         )
-        qr_svg = render_qr_svg(gs1_link, scale=4, border=3)
+        qr_svg = render_qr_svg(gs1_link, scale=4, border=4)
 
         return templates.TemplateResponse(
             request=request,
@@ -212,7 +212,7 @@ def create_battery_passport_router(
                     "serial": serial,
                     "gtin": gtin,
                     "link": link,
-                    "qr_svg": render_qr_svg(link, scale=3, border=2),
+                    "qr_svg": render_qr_svg(link, scale=3, border=4),
                 }
             )
 
@@ -244,7 +244,7 @@ def create_battery_passport_router(
                 "audit": audit,
                 "summary": summary,
                 "passport_url": passport_url,
-                "qr_svg": render_qr_svg(passport_url, scale=3, border=2),
+                "qr_svg": render_qr_svg(passport_url, scale=3, border=4),
             },
         )
 
@@ -352,7 +352,7 @@ def create_battery_passport_router(
                 "gtin": resolved_gtin,
                 "serial": resolved_serial,
                 "gs1_link": gs1_link,
-                "qr_svg": render_qr_svg(gs1_link, scale=4, border=3),
+                "qr_svg": render_qr_svg(gs1_link, scale=4, border=4),
                 "public_attrs": pub_p["attributes"],
                 "legit_attrs": legit_p["attributes"],
                 "auth_attrs": auth_p["attributes"],

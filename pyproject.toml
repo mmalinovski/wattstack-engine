@@ -21,6 +21,7 @@ dependencies = [
     "uvicorn[standard]>=0.34.0",
     "beautifulsoup4>=4.13.0",
     "feedparser>=6.0.11",
+    "segno>=1.6.6",
 ]
 
 [dependency-groups]

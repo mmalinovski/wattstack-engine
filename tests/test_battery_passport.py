@@ -57,10 +57,10 @@ def test_qr_svg_and_gs1_digital_link() -> None:
         serial="SN-2027-0001",
     )
     assert link == "https://cellpass.eu/bp/p/ective-lc300l-abc123/01/04260000123456/21/SN-2027-0001"
-    svg = render_qr_svg(link, scale=3, border=2)
+    svg = render_qr_svg(link, scale=3, border=4)
     assert svg.startswith("<svg ")
     assert "</svg>" in svg
-    assert "<rect " in svg
+    assert "<path " in svg
 
 
 def test_heuristic_datasheet_extraction_and_readiness() -> None:
