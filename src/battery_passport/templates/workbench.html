@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CellPass EU — Battery Passport Compliance Workbench</title>
+  <style>
+    :root {
+      --bg: #071318;
+      --surface: #0D1F27;
+      --surface-alt: #132C36;
+      --border: #1E404E;
+      --text: #F0FDF9;
+      --text-secondary: #B9D8D3;
+      --text-muted: #7DA3A0;
+      --emerald: #10B981;
+      --teal: #2DD4BF;
+      --warn: #F59E0B;
+      --err: #F87171;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+      font-variant-numeric: tabular-nums;
+    }
+    header.topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      border-top: 4px solid var(--emerald);
+      padding: 16px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-badge {
+      width: 28px; height: 28px; border-radius: 6px;
+      background: linear-gradient(135deg, var(--emerald), #047857);
+      display: grid; place-items: center; font-weight: 900; font-size: 13px; color: #04130E;
+    }
+    .brand-title { font-size: 16px; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase; }
+    .brand-sub { color: var(--teal); font-size: 12px; font-weight: 600; margin-left: 6px; }
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .pill {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+      padding: 4px 10px; border-radius: 999px; background: var(--surface-alt);
+      border: 1px solid var(--border); color: var(--text-secondary); text-decoration: none;
+    }
+    .pill-ok { color: #6EE7B7; border-color: rgba(16, 185, 129, 0.45); }
+    .pill-warn { color: #FCD34D; border-color: rgba(245, 158, 11, 0.45); }
+    .container { max-width: 1280px; margin: 28px auto; padding: 0 24px 60px; display: grid; gap: 24px; }
+    .grid-2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 24px; align-items: start; }
+    @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+    }
+    .card-head {
+      padding: 16px 20px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .card-head h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--teal); }
+    .card-body { padding: 20px; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .form-full { grid-column: 1 / -1; }
+    label { display: block; font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 6px; }
+    input[type="text"], select, textarea, input[type="file"] {
+      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 12px; font-size: 14px; font-family: inherit;
+    }
+    textarea { min-height: 110px; resize: vertical; }
+    .btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 10px 16px; border-radius: 8px; font-size: 13px; font-weight: 700;
+      border: 1px solid transparent; cursor: pointer; text-decoration: none;
+    }
+    .btn-primary { background: var(--emerald); color: #04130E; }
+    .btn-primary:hover { background: #34D399; }
+    .btn-secondary { background: var(--surface-alt); color: var(--text); border-color: var(--border); }
+    .btn-secondary:hover { border-color: var(--teal); }
+    .deadline-box {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(45, 212, 191, 0.06));
+      border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 10px; padding: 16px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px;
+    }
+    .deadline-box h1 { font-size: 19px; font-weight: 800; margin-bottom: 4px; }
+    .deadline-box p { font-size: 13px; color: var(--text-secondary); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
+    .bar-bg { width: 90px; height: 7px; background: var(--bg); border-radius: 99px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 8px; }
+    .bar-fill { height: 100%; border-radius: 99px; background: var(--emerald); }
+    .bar-fill.warn { background: var(--warn); }
+    .bar-fill.err { background: var(--err); }
+    .muted { color: var(--text-muted); font-size: 12px; }
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 700; background: var(--surface-alt); border: 1px solid var(--border); }
+    .links-inline { display: flex; gap: 8px; flex-wrap: wrap; }
+    .links-inline a { color: var(--teal); text-decoration: none; font-weight: 600; font-size: 12px; }
+    .links-inline a:hover { text-decoration: underline; }
+    .targets-list { list-style: none; display: grid; gap: 10px; }
+    .targets-list li {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">EU</div>
+      <div>
+        <span class="brand-title">CellPass EU</span>
+        <span class="brand-sub">Battery Passport Compliance Workbench</span>
+      </div>
+    </div>
+    <div class="pills">
+      <span class="pill pill-warn">Hard Deadline: 18 Feb 2027</span>
+      <span class="pill {{ 'pill-ok' if gemini_configured else '' }}">
+        Gemini PDF AI: {{ 'ON' if gemini_configured else 'Heuristic Mode' }}
+      </span>
+      <span class="pill {{ 'pill-ok' if supabase_configured else '' }}">
+        DB Prefix: bp_* ({{ 'Supabase' if supabase_configured else 'Local' }})
+      </span>
+      {% if user_email %}<span class="pill">{{ user_email }}</span>{% endif %}
+      <a class="pill" href="/">← Ops Desk</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="deadline-box">
+      <div>
+        <h1>DIN DKE SPEC 99100 Gap Auditor &amp; Bilingual Supplier Engine</h1>
+        <p>Drop any EU &gt;2 kWh LiFePO4 / BESS / LMT battery datasheet PDF to generate a 1-page prospect gap report, a Chinese/English factory chase link, and a live 3-tier GS1 QR Battery Passport.</p>
+      </div>
+      <form method="post" action="/battery-passport/audits/demo">
+        <button type="submit" class="btn btn-primary">⚡ Load ECTIVE LC 300L (3.84 kWh) Demo</button>
+      </form>
+    </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head">
+          <h2>1. Run New Pre-Audit (PDF or Pasted Spec)</h2>
+          <span class="muted">{{ total_schema_fields }} core DIN DKE SPEC 99100 fields</span>
+        </div>
+        <div class="card-body">
+          <form method="post" action="/battery-passport/audits" enctype="multipart/form-data">
+            <div class="form-grid">
+              <div>
+                <label for="company_name">EU Importer / Brand Name *</label>
+                <input id="company_name" name="company_name" type="text" required placeholder="e.g., batterium GmbH (ECTIVE)" />
+              </div>
+              <div>
+                <label for="model_name">Battery Model Name *</label>
+                <input id="model_name" name="model_name" type="text" required placeholder="e.g., LC 300L BT (12.8V 300Ah)" />
+              </div>
+              <div>
+                <label for="country_code">EU Country</label>
+                <select id="country_code" name="country_code">
+                  <option value="DE">DE — Germany</option>
+                  <option value="CZ">CZ — Czech Republic</option>
+                  <option value="NL">NL — Netherlands</option>
+                  <option value="BE">BE — Belgium</option>
+                  <option value="AT">AT — Austria</option>
+                  <option value="PL">PL — Poland</option>
+                  <option value="FR">FR — France</option>
+                </select>
+              </div>
+              <div>
+                <label for="battery_category">Regulation (EU) 2023/1542 Category</label>
+                <select id="battery_category" name="battery_category">
+                  <option value="industrial_gt_2kwh">Industrial Battery (&gt;2 kWh — BESS / Solar / Marine / RV)</option>
+                  <option value="lmt">LMT Battery (E-Bike / E-Scooter / Cargo Bike)</option>
+                  <option value="ev">EV Battery</option>
+                </select>
+              </div>
+              <div class="form-full">
+                <label for="pdf_file">Upload Battery Datasheet / UN38.3 / IEC 62619 PDF (EN / DE / NL / CZ / 中文)</label>
+                <input id="pdf_file" name="pdf_file" type="file" accept="application/pdf,.pdf" />
+              </div>
+              <div class="form-full">
+                <label for="pasted_text">Or Paste Datasheet Specs Text (Optional if PDF uploaded)</label>
+                <textarea id="pasted_text" name="pasted_text" placeholder="Paste specs from product page or PDF (e.g., 51.2V 100Ah 5.12 kWh LiFePO4, 48 kg, 6000 cycles, UN38.3, IEC 62619, 5 years warranty)..."></textarea>
+              </div>
+            </div>
+            <div class="btn-row">
+              <button type="submit" class="btn btn-primary">Run DIN DKE SPEC 99100 Audit →</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Ready-to-Audit SME Starter Targets</h2>
+          <span class="muted">Verified &gt;2 kWh EU brands</span>
+        </div>
+        <div class="card-body">
+          <ul class="targets-list">
+            <li>
+              <div><strong>wattery s.r.o.</strong> <span class="tag">CZ</span><div class="muted">51.2V 16 kWh EVE LiFePO4 packs • Jičín</div></div>
+              <a class="btn btn-secondary" href="https://wattery.cz" target="_blank" rel="noopener">Site ↗</a>
+            </li>
+            <li>
+              <div><strong>mivvyENERGY (mivvy a.s.)</strong> <span class="tag">CZ</span><div class="muted">AkuBox / AkuSet 5.12 kWh+ LiFePO4</div></div>
+              <a class="btn btn-secondary" href="https://mivvyenergy.cz" target="_blank" rel="noopener">Docs ↗</a>
+            </li>
+            <li>
+              <div><strong>ECTIVE (batterium GmbH)</strong> <span class="tag">DE</span><div class="muted">LC 200L (2.56 kWh) / LC 300L (3.84 kWh)</div></div>
+              <a class="btn btn-secondary" href="https://www.ective.de" target="_blank" rel="noopener">PDFs ↗</a>
+            </li>
+            <li>
+              <div><strong>BullTron / Forster Batteries</strong> <span class="tag">DE</span><div class="muted">200Ah–300Ah LiFePO4 (&gt;2 kWh camper/marine)</div></div>
+              <a class="btn btn-secondary" href="https://www.forster-batteries.de" target="_blank" rel="noopener">PDFs ↗</a>
+            </li>
+            <li>
+              <div><strong>MG Energy Systems B.V.</strong> <span class="tag">NL</span><div class="muted">12.8V 210Ah (2.7 kWh) / 25.6V 230Ah (5.8 kWh)</div></div>
+              <a class="btn btn-secondary" href="https://downloads.mgenergysystems.eu/" target="_blank" rel="noopener">PDFs ↗</a>
+            </li>
+          </ul>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Saved Battery Passport Audits (`bp_audits`)</h2>
+        <span class="muted">{{ audits|length }} total</span>
+      </div>
+      <div class="card-body" style="padding: 0; overflow-x: auto;">
+        {% if audits %}
+        <table>
+          <thead>
+            <tr>
+              <th>Company / Model</th>
+              <th>Energy</th>
+              <th>Readiness</th>
+              <th>Factory Gaps</th>
+              <th>Status</th>
+              <th>Shareable Artifacts (No Login)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for a in audits %}
+            <tr>
+              <td>
+                <a href="/battery-passport/audits/{{ a.id }}" style="color: var(--text); font-weight: 700; text-decoration: none;">
+                  {{ a.company_name }} — {{ a.model_name }}
+                </a>
+                <div class="muted">{{ a.country_code }} • {{ a.source_filename or 'Datasheet' }}</div>
+              </td>
+              <td>{{ "%.2f kWh"|format(a.energy_kwh) if a.energy_kwh else ">2 kWh" }}</td>
+              <td>
+                <span class="bar-bg">
+                  <span class="bar-fill {{ 'err' if a.readiness_pct < 60 else ('warn' if a.readiness_pct < 90 else '') }}" style="width: {{ a.readiness_pct }}%;"></span>
+                </span>
+                <strong>{{ a.readiness_pct }}%</strong>
+                <span class="muted">({{ a.verified_count }}/{{ a.total_mandatory_count }})</span>
+              </td>
+              <td><strong>{{ a.factory_missing_count }}</strong> missing</td>
+              <td><span class="tag">{{ a.status }}</span></td>
+              <td>
+                <div class="links-inline">
+                  <a href="/battery-passport/audits/{{ a.id }}">Open</a>
+                  <a href="/bp/report/{{ a.share_token }}" target="_blank">1-Page PDF ↗</a>
+                  <a href="/bp/supplier/{{ a.supplier_token }}?lang=zh" target="_blank">中文 Factory Link ↗</a>
+                  <a href="/bp/p/{{ a.passport_slug }}" target="_blank">QR Passport ↗</a>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div style="padding: 36px; text-align: center; color: var(--text-muted);">
+          No audits yet. Click <strong>"Load ECTIVE LC 300L (3.84 kWh) Demo"</strong> above or upload a battery datasheet PDF.
+        </div>
+        {% endif %}
+      </div>
+    </section>
+  </main>
+</body>
+</html>

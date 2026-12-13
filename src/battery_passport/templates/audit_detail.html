@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ audit.model_name }} — CellPass EU Audit Control</title>
+  <style>
+    :root {
+      --bg: #071318;
+      --surface: #0D1F27;
+      --surface-alt: #132C36;
+      --border: #1E404E;
+      --text: #F0FDF9;
+      --text-secondary: #B9D8D3;
+      --text-muted: #7DA3A0;
+      --emerald: #10B981;
+      --teal: #2DD4BF;
+      --warn: #F59E0B;
+      --err: #F87171;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5; font-variant-numeric: tabular-nums;
+    }
+    header.topbar {
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      border-top: 4px solid var(--emerald); padding: 14px 28px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    }
+    .brand-title { font-size: 15px; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase; color: var(--teal); text-decoration: none; }
+    .container { max-width: 1280px; margin: 24px auto; padding: 0 24px 60px; display: grid; gap: 20px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+    @media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
+    .kpi-val { font-size: 26px; font-weight: 800; margin-top: 4px; }
+    .kpi-ok { color: #6EE7B7; }
+    .kpi-warn { color: #FCD34D; }
+    .kpi-err { color: var(--err); }
+    .grid-2 { display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; align-items: start; }
+    @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .card-head {
+      padding: 14px 18px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .card-head h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--teal); }
+    .card-body { padding: 18px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 8px;
+      font-size: 12px; font-weight: 700; text-decoration: none; cursor: pointer;
+      border: 1px solid var(--border); background: var(--surface-alt); color: var(--text);
+    }
+    .btn-primary { background: var(--emerald); color: #04130E; border-color: transparent; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .link-box {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .link-box code { font-size: 12px; color: var(--text-secondary); word-break: break-all; }
+    textarea.email-box {
+      width: 100%; min-height: 240px; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 13px; font-family: inherit;
+    }
+    .qr-wrap { display: flex; gap: 16px; align-items: center; }
+    .qr-card { background: #fff; padding: 8px; border-radius: 8px; display: inline-block; }
+    .cluster-title {
+      background: var(--surface-alt); padding: 10px 16px; font-size: 12px; font-weight: 800;
+      text-transform: uppercase; letter-spacing: 0.06em; color: var(--teal);
+      display: flex; justify-content: space-between; border-top: 1px solid var(--border);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 14px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+    th { font-size: 11px; text-transform: uppercase; color: var(--text-muted); }
+    input[type="text"], input[type="number"] {
+      width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 6px 8px; font-size: 12px;
+    }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+    .badge-ok { background: rgba(16, 185, 129, 0.16); color: #6EE7B7; }
+    .badge-missing { background: rgba(248, 113, 113, 0.16); color: #FCA5A5; }
+    .badge-tier { background: var(--surface-alt); color: var(--text-secondary); border: 1px solid var(--border); }
+    .banner-ok { background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.4); color: #6EE7B7; padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+    .muted { color: var(--text-muted); font-size: 12px; }
+    .serial-form { display: grid; grid-template-columns: 1.2fr 1fr 0.6fr 0.6fr auto; gap: 10px; align-items: end; }
+    @media (max-width: 820px) { .serial-form { grid-template-columns: 1fr 1fr; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <a class="brand-title" href="/battery-passport">← CellPass EU Workbench</a>
+      <span class="muted" style="margin-left: 12px;">{{ audit.company_name }} • {{ audit.model_name }}</span>
+    </div>
+    <div class="btn-row">
+      <a class="btn btn-primary" href="{{ report_url }}" target="_blank">📄 Open 1-Page Printable PDF Report ↗</a>
+      <a class="btn" href="{{ supplier_url_zh }}" target="_blank">🇨🇳 Chinese Factory Link ↗</a>
+      <a class="btn" href="{{ passport_url }}" target="_blank">📱 Live QR Passport ↗</a>
+    </div>
+  </header>
+
+  <main class="container">
+    {% if saved %}
+    <div class="banner-ok">✓ Attributes saved — readiness score, 1-page report, and 3-tier QR Battery Passport updated live.</div>
+    {% endif %}
+
+    <section class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">DIN DKE SPEC 99100 Readiness</div>
+        <div class="kpi-val kpi-{{ summary.risk_color }}">{{ summary.readiness_pct }}%</div>
+        <div class="muted">{{ summary.verified_count }} / {{ summary.total_mandatory_count }} verified</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Overseas Factory Gaps</div>
+        <div class="kpi-val kpi-err">{{ summary.factory_missing_count }}</div>
+        <div class="muted">Auto-collected via EN/中文 link</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">EU Operator / Registry Gaps</div>
+        <div class="kpi-val kpi-warn">{{ summary.operator_missing_count }}</div>
+        <div class="muted">QSeal, UPI, DoC, BattG/EPR</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Customs Compliance Risk</div>
+        <div class="kpi-val" style="font-size: 16px; margin-top: 10px;">{{ summary.risk_level }}</div>
+        <div class="muted">Energy: {{ "%.2f kWh"|format(audit.energy_kwh) if audit.energy_kwh else ">2 kWh" }}</div>
+      </div>
+    </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head">
+          <h2>Pre-Audit Cold Outreach Email (Ready to Copy)</h2>
+          <button type="button" class="btn btn-primary" onclick="copyById('outreachEmail', this)">Copy Email</button>
+        </div>
+        <div class="card-body">
+          <textarea id="outreachEmail" class="email-box">{{ audit.outreach_email_en }}</textarea>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Shareable Client &amp; Factory Links (No Login Required)</h2>
+        </div>
+        <div class="card-body">
+          <div class="link-box">
+            <div><div class="muted">1-Page Printable Gap Audit Report</div><code id="lnkReport">{{ report_url }}</code></div>
+            <button type="button" class="btn" onclick="copyText('{{ report_url }}', this)">Copy</button>
+          </div>
+          <div class="link-box">
+            <div><div class="muted">Bilingual Factory Data-Chase Link (中文 Default)</div><code id="lnkZh">{{ supplier_url_zh }}</code></div>
+            <button type="button" class="btn" onclick="copyText('{{ supplier_url_zh }}', this)">Copy</button>
+          </div>
+          <div class="link-box">
+            <div><div class="muted">Live 3-Tier Battery Passport + JSON-LD API</div><code>{{ passport_url }}</code></div>
+            <a class="btn" href="{{ api_url }}" target="_blank">JSON-LD ↗</a>
+          </div>
+          <div class="qr-wrap" style="margin-top: 14px;">
+            <div class="qr-card">{{ qr_svg | safe }}</div>
+            <div>
+              <div style="font-weight: 700; font-size: 13px;">Scannable GS1 Digital Link QR</div>
+              <div class="muted" style="margin-top: 4px; word-break: break-all;">{{ gs1_link }}</div>
+              <div class="muted" style="margin-top: 6px;">Point your phone camera at this QR during a 15-min call to demo the live 3-tier Battery Passport.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Batch Serialized GS1 QR Label Sheet Generator (For Factory Printing)</h2>
+        <span class="muted">Exports A4 print-ready vector QR labels</span>
+      </div>
+      <div class="card-body">
+        <form method="post" action="/battery-passport/audits/{{ audit.id }}/serials" target="_blank" class="serial-form">
+          <div>
+            <label class="muted">GTIN-14</label>
+            <input type="text" name="gtin" value="04260000000000" />
+          </div>
+          <div>
+            <label class="muted">Serial Prefix</label>
+            <input type="text" name="serial_prefix" value="PACK-2027-" />
+          </div>
+          <div>
+            <label class="muted">Start #</label>
+            <input type="number" name="start_num" value="1" min="1" />
+          </div>
+          <div>
+            <label class="muted">Labels (1–48)</label>
+            <input type="number" name="batch_count" value="12" min="1" max="48" />
+          </div>
+          <button type="submit" class="btn btn-primary">Generate Print Sheet ↗</button>
+        </form>
+      </div>
+    </section>
+
+    {% if submissions %}
+    <section class="card">
+      <div class="card-head">
+        <h2>Supplier Portal Submissions Audit Trail (`bp_supplier_submissions`)</h2>
+        <span class="muted">{{ submissions|length }} submission(s)</span>
+      </div>
+      <div class="card-body" style="padding: 0;">
+        <table>
+          <thead><tr><th>Supplier / Contact</th><th>Language</th><th>Fields Provided</th><th>Timestamp (UTC)</th></tr></thead>
+          <tbody>
+            {% for s in submissions %}
+            <tr>
+              <td><strong>{{ s.supplier_company }}</strong> — {{ s.contact_name }} <span class="muted">{{ s.contact_email or '' }}</span></td>
+              <td><span class="badge badge-tier">{{ s.language }}</span></td>
+              <td>{{ s.submitted_fields_json|length }} fields merged</td>
+              <td class="muted">{{ s.submitted_at }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="card">
+      <div class="card-head">
+        <h2>DIN DKE SPEC 99100 Full Attribute Matrix (Edit / Override Values)</h2>
+        <span class="muted">Every filled field traces back to a source citation</span>
+      </div>
+      <form method="post" action="/battery-passport/audits/{{ audit.id }}/fields">
+        {% for cluster in summary.clusters %}
+        <div class="cluster-title">
+          <span>{{ cluster.cluster_name }}</span>
+          <span>{{ cluster.verified }} / {{ cluster.total }} verified</span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 30%;">Attribute (EN / 中文)</th>
+              <th style="width: 12%;">RBAC Tier</th>
+              <th style="width: 10%;">Status</th>
+              <th style="width: 30%;">Verified / Entered Value</th>
+              <th style="width: 18%;">Source Citation</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in cluster.fields %}
+            <tr>
+              <td>
+                <strong>{{ item.spec.label_en }}</strong>
+                <div class="muted">{{ item.spec.label_zh }}</div>
+              </td>
+              <td><span class="badge badge-tier">{{ item.spec.access_tier }}</span></td>
+              <td>
+                {% if item.status == 'verified' %}
+                <span class="badge badge-ok">VERIFIED</span>
+                {% else %}
+                <span class="badge badge-missing">MISSING ({{ item.spec.owner }})</span>
+                {% endif %}
+              </td>
+              <td>
+                <input type="text" name="field_{{ item.spec.key }}" value="{{ item.value }}" placeholder="{{ item.spec.placeholder }}" />
+              </td>
+              <td class="muted">{{ item.citation or '—' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endfor %}
+        <div class="card-body" style="display: flex; justify-content: flex-end;">
+          <button type="submit" class="btn btn-primary">Save Verified Attributes &amp; Refresh Passport</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script>
+    function copyById(id, btn) {
+      const el = document.getElementById(id);
+      navigator.clipboard.writeText(el.value || el.textContent);
+      const orig = btn.textContent;
+      btn.textContent = "Copied ✓";
+      setTimeout(() => btn.textContent = orig, 1600);
+    }
+    function copyText(text, btn) {
+      navigator.clipboard.writeText(text);
+      const orig = btn.textContent;
+      btn.textContent = "Copied ✓";
+      setTimeout(() => btn.textContent = orig, 1600);
+    }
+  </script>
+</body>
+</html>

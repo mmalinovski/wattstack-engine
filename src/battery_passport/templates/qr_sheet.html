@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>GS1 Digital Link QR Label Sheet — {{ audit.model_name }}</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", monospace;
+      background: #F1F5F9; color: #0F172A; padding: 20px;
+    }
+    .bar { max-width: 960px; margin: 0 auto 16px; display: flex; justify-content: space-between; align-items: center; }
+    .btn { background: #059669; color: #fff; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+    .grid {
+      max-width: 960px; margin: 0 auto; background: #fff; padding: 20px; border-radius: 10px;
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;
+    }
+    .label {
+      border: 1px dashed #94A3B8; border-radius: 6px; padding: 10px; text-align: center;
+      display: flex; flex-direction: column; align-items: center; gap: 4px;
+    }
+    .label .title { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
+    .label .sn { font-size: 11px; font-weight: 800; color: #059669; }
+    .label .meta { font-size: 8.5px; color: #64748B; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .bar { display: none; }
+      .grid { padding: 8px; gap: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <div>
+      <strong>{{ audit.company_name }} — {{ audit.model_name }}</strong>
+      <div style="font-size: 12px; color: #475569;">{{ labels|length }} Serialized GS1 Digital Link QR Labels (GTIN {{ gtin }}) • Send to factory for housing marking</div>
+    </div>
+    <button type="button" class="btn" onclick="window.print()">🖨️ Print / Save PDF Sticker Sheet</button>
+  </div>
+  <div class="grid">
+    {% for item in labels %}
+    <div class="label">
+      <div class="title">EU BATTERY PASSPORT</div>
+      {{ item.qr_svg | safe }}
+      <div class="sn">SN: {{ item.serial }}</div>
+      <div class="meta">{{ audit.model_name }}</div>
+      <div class="meta">GTIN: {{ item.gtin }}</div>
+    </div>
+    {% endfor %}
+  </div>
+</body>
+</html>

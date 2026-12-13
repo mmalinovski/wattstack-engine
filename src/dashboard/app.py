@@ -31,6 +31,7 @@ from fastapi.responses import (
 from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
 
+from src.battery_passport.router import create_battery_passport_router
 from src.config import Settings, get_settings
 from src.dashboard.auth import (
     clear_auth_cookies,
@@ -506,11 +507,16 @@ def create_dashboard_app(
     app.state.playbook_scheduler_running = False
 
     public_paths = {"/health", "/login", "/logout"}
+    public_prefixes = ("/bp/",)
 
     @app.middleware("http")
     async def supabase_auth_middleware(request: Request, call_next: Any) -> Response:
         request.state.user_email = None
-        if not cfg.require_dashboard_auth or request.url.path in public_paths:
+        if (
+            not cfg.require_dashboard_auth
+            or request.url.path in public_paths
+            or request.url.path.startswith(public_prefixes)
+        ):
             return await call_next(request)
 
         email, refreshed = verify_session_from_request(
@@ -852,6 +858,10 @@ def create_dashboard_app(
             name="partials/issue_preview.html",
             context=_issue_template_context(updated, cfg, push_feedback=feedback),
         )
+
+    bp_router, bp_store = create_battery_passport_router(settings=cfg, db_client=db_client)
+    app.include_router(bp_router)
+    app.state.bp_store = bp_store
 
     return app
 

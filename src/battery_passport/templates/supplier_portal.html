@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EU Battery Passport Supplier Form — {{ audit.model_name }}</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #F1F5F9; color: #0F172A;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Inter", sans-serif;
+      line-height: 1.55; padding: 24px 16px 60px;
+    }
+    .wrap { max-width: 780px; margin: 0 auto; }
+    .topbar {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px;
+    }
+    .brand { font-weight: 900; font-size: 15px; color: #059669; letter-spacing: 0.06em; }
+    .lang-toggle a {
+      display: inline-block; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700;
+      text-decoration: none; border: 1px solid #CBD5E1; background: #fff; color: #334155;
+    }
+    .lang-toggle a.active { background: #059669; color: #fff; border-color: #059669; }
+    .card {
+      background: #fff; border: 1px solid #CBD5E1; border-radius: 12px; padding: 24px;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06); margin-bottom: 18px;
+    }
+    h1 { font-size: 20px; margin-bottom: 6px; }
+    .sub { font-size: 13px; color: #475569; margin-bottom: 14px; }
+    .privacy-note {
+      background: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 8px; padding: 12px 14px;
+      font-size: 12.5px; color: #065F46; margin-bottom: 16px;
+    }
+    .submitted-banner {
+      background: #059669; color: #fff; border-radius: 8px; padding: 14px 16px;
+      font-weight: 700; font-size: 14px; margin-bottom: 18px;
+    }
+    .field-row { padding: 14px 0; border-bottom: 1px solid #E2E8F0; }
+    .field-row label { display: block; font-weight: 700; font-size: 14px; color: #0F172A; }
+    .hint { font-size: 12px; color: #64748B; margin: 3px 0 8px; }
+    .tier-chip {
+      display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 99px;
+      background: #F1F5F9; color: #475569; margin-left: 6px; vertical-align: middle;
+    }
+    .tier-chip.secret { background: #FEF3C7; color: #92400E; }
+    input[type="text"], input[type="email"], textarea {
+      width: 100%; border: 1px solid #CBD5E1; border-radius: 8px; padding: 10px 12px;
+      font-size: 14px; font-family: inherit;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+    @media (max-width: 640px) { .grid-2 { grid-template-columns: 1fr; } }
+    .btn-submit {
+      width: 100%; background: #059669; color: #fff; border: none; padding: 14px;
+      border-radius: 8px; font-size: 15px; font-weight: 800; cursor: pointer; margin-top: 16px;
+    }
+    .btn-submit:hover { background: #047857; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">CELLPASS EU • {{ '欧盟电池护照工厂数据采集门户' if lang == 'zh' else 'EU Battery Passport Supplier Data Portal' }}</div>
+      <div class="lang-toggle">
+        <a href="/bp/supplier/{{ supplier_token }}?lang=zh" class="{{ 'active' if lang == 'zh' else '' }}">中文 (简体)</a>
+        <a href="/bp/supplier/{{ supplier_token }}?lang=en" class="{{ 'active' if lang == 'en' else '' }}">English</a>
+      </div>
+    </div>
+
+    {% if submitted %}
+    <div class="submitted-banner">
+      {% if lang == 'zh' %}
+      ✓ 感谢提交！您填写的数据已自动同步至 {{ audit.company_name }} 的欧盟电池护照合规档案（当前完成度：{{ summary.readiness_pct }}%）。
+      {% else %}
+      ✓ Submission recorded! Your fields have been merged into {{ audit.company_name }}'s EU Battery Passport dossier (Current readiness: {{ summary.readiness_pct }}%).
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="card">
+      {% if lang == 'zh' %}
+      <h1>欧盟电池护照补充数据表（免登录）</h1>
+      <p class="sub">
+        欧盟客户：<strong>{{ audit.company_name }}</strong> &nbsp;|&nbsp;
+        电池型号：<strong>{{ audit.model_name }}</strong> &nbsp;|&nbsp;
+        法规截止日期：<strong>2027年2月18日</strong> (欧盟新电池法规 EU 2023/1542)
+      </p>
+      <div class="privacy-note">
+        🔒 <strong>商业机密保护说明：</strong> 依据欧盟法规第77条分级访问权限，标注为 <strong>“仅监管机构可见 (authorities)”</strong> 或 <strong>“仅授权维修/回收商可见 (legitimate_interest)”</strong> 的电芯型号、测试报告及拆解信息<strong>不会</strong>对普通消费者公开显示。
+      </div>
+      {% else %}
+      <h1>EU Battery Passport — Factory Data Request (No Login Required)</h1>
+      <p class="sub">
+        EU Importer: <strong>{{ audit.company_name }}</strong> &nbsp;|&nbsp;
+        Battery Model: <strong>{{ audit.model_name }}</strong> &nbsp;|&nbsp;
+        Mandatory Enforcement: <strong>18 February 2027</strong> (Reg. (EU) 2023/1542)
+      </p>
+      <div class="privacy-note">
+        🔒 <strong>Confidentiality Guarantee:</strong> Under Article 77(2) 3-tier access control, fields marked <strong>authorities</strong> or <strong>legitimate_interest</strong> (cell supplier, test report IDs, dismantling guide, internal resistance) are strictly restricted and <strong>never exposed publicly</strong> on consumer QR scans.
+      </div>
+      {% endif %}
+
+      <form method="post" action="/bp/supplier/{{ supplier_token }}">
+        <input type="hidden" name="lang" value="{{ lang }}" />
+
+        <div class="grid-2">
+          <div>
+            <label style="font-size: 13px; font-weight: 700; display: block; margin-bottom: 4px;">
+              {{ '工厂 / 供应商名称 *' if lang == 'zh' else 'Factory / Supplier Company *' }}
+            </label>
+            <input type="text" name="supplier_company" required placeholder="{{ '例如：深圳市XX新能源科技有限公司' if lang == 'zh' else 'e.g., Shenzhen PowerCell Technology Co., Ltd.' }}" />
+          </div>
+          <div>
+            <label style="font-size: 13px; font-weight: 700; display: block; margin-bottom: 4px;">
+              {{ '填写工程师姓名 *' if lang == 'zh' else 'Engineer / Contact Name *' }}
+            </label>
+            <input type="text" name="contact_name" required placeholder="{{ '例如：张工 / Wei Zhang' if lang == 'zh' else 'e.g., Wei Zhang' }}" />
+          </div>
+        </div>
+        <div style="margin-bottom: 14px;">
+          <label style="font-size: 13px; font-weight: 700; display: block; margin-bottom: 4px;">
+            {{ '联系邮箱（用于存档回执）' if lang == 'zh' else 'Contact Email (Optional receipt)' }}
+          </label>
+          <input type="email" name="contact_email" placeholder="engineer@factory.com" />
+        </div>
+
+        <h2 style="font-size: 15px; margin: 18px 0 6px; color: #059669;">
+          {% if lang == 'zh' %}
+          待补充的工厂端必填字段（当前缺失 {{ missing_factory|length }} 项）
+          {% else %}
+          Factory-Side Mandatory Fields ({{ missing_factory|length }} currently missing)
+          {% endif %}
+        </h2>
+
+        {% for item in all_factory %}
+        <div class="field-row">
+          <label for="f_{{ item.spec.key }}">
+            {% if lang == 'zh' %}
+              {{ item.spec.label_zh }}
+              <span style="font-weight: 400; color: #64748B; font-size: 12px;">({{ item.spec.label_en }})</span>
+            {% else %}
+              {{ item.spec.label_en }}
+            {% endif %}
+            <span class="tier-chip {{ 'secret' if item.spec.access_tier != 'public' else '' }}">{{ item.spec.access_tier }}</span>
+          </label>
+          <div class="hint">
+            {{ item.spec.hint_zh if lang == 'zh' else ('Unit: ' ~ item.spec.unit if item.spec.unit else 'Required under DIN DKE SPEC 99100') }}
+          </div>
+          <input
+            id="f_{{ item.spec.key }}"
+            type="text"
+            name="field_{{ item.spec.key }}"
+            value="{{ item.value }}"
+            placeholder="{{ item.spec.placeholder }}"
+          />
+        </div>
+        {% endfor %}
+
+        <div style="margin-top: 16px;">
+          <label style="font-size: 13px; font-weight: 700; display: block; margin-bottom: 4px;">
+            {{ '补充说明或文档网盘链接（可选）' if lang == 'zh' else 'Additional Notes or Document Links (Optional)' }}
+          </label>
+          <textarea name="notes" rows="3" placeholder="{{ '可填写 UN38.3 / MSDS / 拆解图纸补充说明...' if lang == 'zh' else 'Optional notes on UN38.3, MSDS, or dismantling documentation...' }}"></textarea>
+        </div>
+
+        <button type="submit" class="btn-submit">
+          {{ '提交合规数据至欧盟进口商 →' if lang == 'zh' else 'Submit Compliance Data to EU Importer →' }}
+        </button>
+      </form>
+    </div>
+  </div>
+</body>
+</html>

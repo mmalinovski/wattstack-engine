@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EU Battery Passport Readiness Audit — {{ audit.company_name }} {{ audit.model_name }}</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #E2E8F0; color: #0F172A;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      line-height: 1.4; padding: 24px 16px;
+    }
+    .toolbar {
+      max-width: 900px; margin: 0 auto 14px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .btn-print {
+      background: #059669; color: #fff; border: none; padding: 10px 18px; border-radius: 8px;
+      font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    .page {
+      max-width: 900px; margin: 0 auto; background: #FFFFFF; border-radius: 10px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12); padding: 32px 36px; border-top: 6px solid #059669;
+    }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; padding-bottom: 18px; border-bottom: 2px solid #E2E8F0; }
+    .eyebrow { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: #059669; }
+    h1 { font-size: 22px; font-weight: 800; margin: 4px 0; color: #0F172A; }
+    .sub { font-size: 12px; color: #475569; }
+    .qr-mini { text-align: center; }
+    .qr-mini span { display: block; font-size: 10px; color: #64748B; margin-top: 2px; }
+    .score-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 18px 0; }
+    .score-box { background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 8px; padding: 12px; }
+    .score-box .lbl { font-size: 10px; text-transform: uppercase; font-weight: 700; color: #64748B; letter-spacing: 0.05em; }
+    .score-box .num { font-size: 20px; font-weight: 800; margin-top: 2px; }
+    .num-err { color: #DC2626; }
+    .num-warn { color: #D97706; }
+    .num-ok { color: #059669; }
+    .callout {
+      background: #FEF2F2; border-left: 4px solid #DC2626; padding: 12px 14px;
+      font-size: 12px; color: #7F1D1D; border-radius: 0 6px 6px 0; margin-bottom: 18px;
+    }
+    .callout.ok { background: #ECFDF5; border-left-color: #059669; color: #065F46; }
+    h3.cluster {
+      font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;
+      color: #0F172A; background: #F1F5F9; padding: 6px 10px; margin-top: 12px; border-radius: 4px;
+      display: flex; justify-content: space-between;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 4px; }
+    th, td { padding: 5px 8px; border-bottom: 1px solid #E2E8F0; text-align: left; }
+    th { font-size: 10px; color: #64748B; text-transform: uppercase; }
+    .st-ok { color: #059669; font-weight: 700; }
+    .st-miss { color: #DC2626; font-weight: 700; }
+    .footer {
+      margin-top: 20px; padding-top: 12px; border-top: 1px solid #CBD5E1;
+      display: flex; justify-content: space-between; font-size: 10.5px; color: #64748B;
+    }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .toolbar { display: none; }
+      .page { box-shadow: none; border-radius: 0; max-width: 100%; padding: 16px 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span style="font-size: 13px; color: #334155; font-weight: 600;">CellPass EU • Regulation (EU) 2023/1542 Pre-Audit Report</span>
+    <button type="button" class="btn-print" onclick="window.print()">🖨️ Print / Save as PDF</button>
+  </div>
+
+  <article class="page">
+    <div class="header">
+      <div>
+        <div class="eyebrow">EU Battery Passport Readiness Audit • DIN DKE SPEC 99100</div>
+        <h1>{{ audit.company_name }} — {{ audit.model_name }}</h1>
+        <div class="sub">
+          Scope: <strong>{{ 'Industrial Battery (>2 kWh)' if audit.battery_category == 'industrial_gt_2kwh' else audit.battery_category|upper }}</strong>
+          • Energy: <strong>{{ "%.2f kWh"|format(audit.energy_kwh) if audit.energy_kwh else ">2 kWh" }}</strong>
+          • Source: {{ audit.source_filename or 'Public Datasheet' }}
+          • Hard Enforcement: <strong>18 February 2027</strong>
+        </div>
+      </div>
+      <div class="qr-mini">
+        {{ qr_svg | safe }}
+        <span>Sample Passport Preview</span>
+      </div>
+    </div>
+
+    <div class="score-strip">
+      <div class="score-box">
+        <div class="lbl">Schema Coverage</div>
+        <div class="num num-{{ summary.risk_color }}">{{ summary.readiness_pct }}%</div>
+        <div class="sub">{{ summary.verified_count }} / {{ summary.total_mandatory_count }} attributes</div>
+      </div>
+      <div class="score-box">
+        <div class="lbl">Factory Gaps</div>
+        <div class="num num-err">{{ summary.factory_missing_count }}</div>
+        <div class="sub">Requires cell/pack OEM input</div>
+      </div>
+      <div class="score-box">
+        <div class="lbl">EU Operator / Registry</div>
+        <div class="num num-warn">{{ summary.operator_missing_count }}</div>
+        <div class="sub">QSeal, UPI, DoC, EPR</div>
+      </div>
+      <div class="score-box">
+        <div class="lbl">Customs Status</div>
+        <div class="num" style="font-size: 13px; margin-top: 6px;">{{ summary.risk_level }}</div>
+        <div class="sub">Reg. (EU) 2026/1778</div>
+      </div>
+    </div>
+
+    <div class="callout {{ 'ok' if summary.readiness_pct >= 90 else '' }}">
+      {% if summary.readiness_pct >= 90 %}
+      <strong>Ready for EU Central DPP Registry:</strong> Core DIN DKE SPEC 99100 attributes are verified. Proceed to QSeal identity verification and serialized GS1 QR label issuance.
+      {% else %}
+      <strong>Action Required Before 18 February 2027:</strong> Under Article 77 of Regulation (EU) 2023/1542, the EU importer ("economic operator") must register serialized Battery Passports in the EU Central DPP Registry prior to customs clearance. Note that procuring an eIDAS Qualified Electronic Seal (QSeal) typically requires 1–3 weeks.
+      {% endif %}
+    </div>
+
+    {% for cluster in summary.clusters %}
+    <h3 class="cluster">
+      <span>{{ cluster.cluster_name }}</span>
+      <span>{{ cluster.verified }}/{{ cluster.total }} verified</span>
+    </h3>
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 34%;">Mandatory Attribute</th>
+          <th style="width: 12%;">Tier</th>
+          <th style="width: 14%;">Status</th>
+          <th style="width: 40%;">Extracted Value &amp; Citation</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in cluster.fields %}
+        <tr>
+          <td>{{ item.spec.label_en }}</td>
+          <td>{{ item.spec.access_tier }}</td>
+          <td>
+            {% if item.status == 'verified' %}
+            <span class="st-ok">✓ VERIFIED</span>
+            {% else %}
+            <span class="st-miss">✗ MISSING ({{ item.spec.owner }})</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if item.value %}
+            {{ item.value }} <span style="color: #64748B;">[{{ item.citation }}]</span>
+            {% else %}
+            <span style="color: #94A3B8;">Not found in uploaded datasheet</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endfor %}
+
+    <div class="footer">
+      <span>Generated by CellPass EU • Schema: DIN DKE SPEC 99100 / Reg. (EU) 2023/1542 Annex XIII</span>
+      <span>Technical gap assessment only — legal responsibility remains with the EU economic operator.</span>
+    </div>
+  </article>
+</body>
+</html>
